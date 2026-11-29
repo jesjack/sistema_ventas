@@ -148,16 +148,31 @@ impl Transporte for Serie {
     fn escribir(&mut self, datos: &[u8]) -> Result<(), String> {
         self.0.write_all(datos).map_err(|e| format!("No se pudo escribir a la etiquetadora: {e}"))
     }
-    /// Lo que llegue en medio segundo (como `serial.Serial(timeout=0.5).read(1024)`).
+    /// EXACTAMENTE como `serial.Serial(timeout=0.5).read(1024)` de la v2: junta lo que llegue
+    /// durante el medio segundo COMPLETO (o hasta 1024 bytes). No regresa en cuanto llega algo: esa
+    /// pausa de ~0.5 s tras cada orden es la que le da tiempo a la NIIMBOT de preparar la página y de
+    /// terminar antes del cierre. Sin ella (2026-11-28) la impresora arrancaba y se detenía.
     fn leer(&mut self) -> Result<Vec<u8>, String> {
-        let mut pfd = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-        // SAFETY: un solo pollfd válido mientras vive el archivo.
-        let listo = unsafe { libc::poll(&mut pfd, 1, 500) };
-        if listo <= 0 {
-            return Ok(Vec::new());
+        let limite = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        let mut datos = Vec::new();
+        while datos.len() < 1024 {
+            let falta = limite.saturating_duration_since(std::time::Instant::now());
+            if falta.is_zero() {
+                break;
+            }
+            let mut pfd = libc::pollfd { fd: self.0.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+            // SAFETY: un solo pollfd válido mientras vive el archivo.
+            let listo = unsafe { libc::poll(&mut pfd, 1, falta.as_millis().max(1) as i32) };
+            if listo <= 0 {
+                break;
+            }
+            let mut buf = vec![0u8; 1024 - datos.len()];
+            let n = self.0.read(&mut buf).map_err(|e| format!("No se pudo leer de la etiquetadora: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            datos.extend_from_slice(&buf[..n]);
         }
-        let mut buf = [0u8; 1024];
-        let n = self.0.read(&mut buf).map_err(|e| format!("No se pudo leer de la etiquetadora: {e}"))?;
-        Ok(buf[..n].to_vec())
+        Ok(datos)
     }
 }
