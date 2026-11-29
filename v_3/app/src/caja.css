@@ -602,3 +602,7 @@ body,
 .caja__elegir .caja__catalogo-item:hover {
   background: var(--nx-accent-soft);
 }
+.caja__botones-lista {
+  display: inline-flex;
+  gap: 4px;
+}

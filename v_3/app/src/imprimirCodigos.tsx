@@ -2,12 +2,18 @@
 // códigos nuevos se registran en el mismo paso con su producto y precio (como imprimir_varios_codigos
 // de la v2). Las reglas, el registro y la impresión están en Rust (`imprimir_codigos`).
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { NexButton, NexCombobox, NexIcon, NexIconButton, NexInput } from '@nexfluid/react'
 import { dinero } from './carrito.ts'
 import { BuscadorProducto } from './codigos.tsx'
 import { formatearNombre } from './catalogo.tsx'
+import { NexSheets, cellKey, createSheet, createWorkbook, type Sheet, type Workbook } from '@nexfluid/react/sheets'
+import { ALTO_FILA_HOJA, FORMATO_MONEDA, IDIOMA_HOJAS, anchosAjustados, medidorDeTexto } from './hojas.ts'
+import { useMarcoHoja } from './marcoHoja.ts'
+
+const ENCABEZADOS = ['Código', 'Producto', 'Precio', 'Piezas', 'Nuevo']
+const moneda = new Intl.NumberFormat(IDIOMA_HOJAS, FORMATO_MONEDA)
 
 const PIEZAS_POR_ETIQUETA = 3
 
@@ -231,6 +237,41 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     }
   }
 
+  // ---- La lista como hoja de solo lectura (como el carrito): anchos al contenido, Producto ocupa lo
+  // que sobra; clic (o las flechas) eligen el renglón y "Quitar seleccionado" o Supr lo quitan.
+  const refHoja = useRef<HTMLDivElement>(null)
+  const marco = useMarcoHoja(refHoja, [])
+  const [seleccion, setSeleccion] = useState<number | null>(null)
+  const libro = useMemo<Workbook>(() => {
+    const celdas: Sheet['cells'] = {}
+    const valores: string[][] = [[], [], [], [], []]
+    renglones.forEach((r, fila) => {
+      const fila_ = [r.codigo, formatearNombre(r.producto), String(Number(r.precio)), String(r.piezas), r.registrado ? '' : 'nuevo']
+      fila_.forEach((v, c) => {
+        if (v !== '') celdas[cellKey(fila, c)] = { input: v }
+      })
+      ;[r.codigo, formatearNombre(r.producto), moneda.format(Number(r.precio)), String(r.piezas), r.registrado ? '' : 'nuevo'].forEach((v, c) => valores[c]!.push(v))
+    })
+    const nodo = refHoja.current
+    const anchos = nodo && marco.anchoUtil ? anchosAjustados(ENCABEZADOS, valores, 1, marco.anchoUtil, medidorDeTexto(nodo)) : undefined
+    const hoja: Sheet = {
+      ...createSheet('Códigos', { rows: Math.max(renglones.length, 1), columns: 5, cells: celdas, headers: ENCABEZADOS }, 'imprimir'),
+      ...(anchos ? { columnWidths: anchos } : {}),
+    }
+    return createWorkbook([hoja])
+  }, [renglones, marco.anchoUtil, marco.fuentes])
+  // El renglón elegido: el de la celda activa de la hoja (…-fila-columna).
+  const leerSeleccion = () => {
+    const id = refHoja.current?.querySelector('[role="grid"]')?.getAttribute('aria-activedescendant')
+    const m = id?.match(/-(\d+)-\d+$/)
+    setSeleccion(m ? Number(m[1]) : null)
+  }
+  const quitarSeleccionado = () => {
+    if (seleccion === null || seleccion >= renglones.length) return setError('Elija en la lista el código que quiere quitar.')
+    setRenglones((rs) => rs.filter((_, j) => j !== seleccion))
+    setSeleccion(null)
+  }
+
   const total = renglones.reduce((s, r) => s + r.piezas, 0)
   const etiquetas = Math.ceil(total / PIEZAS_POR_ETIQUETA)
   const faltan = (PIEZAS_POR_ETIQUETA - (total % PIEZAS_POR_ETIQUETA)) % PIEZAS_POR_ETIQUETA
@@ -329,19 +370,39 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           Agregar a la lista
         </NexButton>
       </div>
-      <ul className="caja__catalogo-lista caja__imprimir-lista">
-        {renglones.map((r, i) => (
-          <li key={r.codigo} className="caja__catalogo-item">
-            <span>
-              <span className="caja__mono">{r.codigo}</span> · {formatearNombre(r.producto)} · {dinero(Number(r.precio))} · {plural(r.piezas, 'pieza', 'piezas')}
-              {!r.registrado && <strong> (nuevo)</strong>}
-            </span>
-            <NexButton appearance="ghost" tone="danger" density="compact" onClick={() => setRenglones((rs) => rs.filter((_, j) => j !== i))}>
-              Quitar
-            </NexButton>
-          </li>
-        ))}
-      </ul>
+      <div
+        ref={refHoja}
+        className={renglones.length ? 'caja__marco-hoja' : 'caja__marco-hoja caja__marco-hoja--vacio'}
+        onClick={() => requestAnimationFrame(leerSeleccion)}
+        onKeyUp={leerSeleccion}
+        onKeyDown={(e) => {
+          if (e.key === 'Delete') {
+            e.preventDefault()
+            quitarSeleccionado()
+          }
+        }}
+      >
+        <NexSheets
+          className="caja__hoja"
+          workbook={libro}
+          readOnly
+          extent={false}
+          height={(Math.max(renglones.length, 1) + 1) * ALTO_FILA_HOJA + marco.extraAlto}
+          label="Códigos para imprimir"
+          columnLabels="name"
+          columnFormats={{ 2: FORMATO_MONEDA }}
+          locale={IDIOMA_HOJAS}
+          tabs={false}
+          statusBar={false}
+          toolbar={false}
+          formulaBar={false}
+        />
+        {renglones.length === 0 && (
+          <div className="caja__carrito-vacio" style={{ height: ALTO_FILA_HOJA - 1, left: marco.anchoRotulos }}>
+            La lista está vacía
+          </div>
+        )}
+      </div>
       <div className="caja__imprimir-estado">
         <span className="caja__nota">
           {renglones.length === 0
@@ -349,9 +410,14 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
             : `Total: ${plural(total, 'pieza', 'piezas')} en ${plural(etiquetas, 'etiqueta', 'etiquetas')}.` +
               (faltan > 0 ? ` ${faltan === 1 ? 'Falta 1 pieza' : `Faltan ${faltan} piezas`} para llenar la última etiqueta.` : '')}
         </span>
-        <NexButton appearance="ghost" density="compact" disabled={!renglones.length} onClick={() => setRenglones([])}>
-          Vaciar lista
-        </NexButton>
+        <span className="caja__botones-lista">
+          <NexButton appearance="ghost" density="compact" disabled={!renglones.length} onClick={quitarSeleccionado}>
+            Quitar seleccionado
+          </NexButton>
+          <NexButton appearance="ghost" density="compact" disabled={!renglones.length} onClick={() => (setRenglones([]), setSeleccion(null))}>
+            Vaciar lista
+          </NexButton>
+        </span>
       </div>
       {error && (
         <p className="caja__aviso caja__aviso--danger" role="alert">
