@@ -97,17 +97,26 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     }
   }, [])
 
-  const agregar = () => {
-    if (!buscado) return setError('Escribe o escanea el código y pulsa Intro.')
+  // Agregar busca el código por su cuenta si hace falta (no exige Intro antes, como la v2).
+  const agregar = async () => {
+    const c = codigo.trim()
+    if (!c) return setError('Escriba o escanee el código.')
+    let encontrado = buscado && buscado.codigo === c ? buscado : null
+    if (!encontrado) {
+      const r = await invoke<{ producto: string; precio: number } | null>('buscar_codigo', { codigo: c }).catch(() => null)
+      encontrado = r ? { codigo: c, producto: r.producto, precio: r.precio } : { codigo: c, nuevo: true as const }
+      setBuscado(encontrado)
+    }
+    if ('nuevo' in encontrado && c.length > 6) return setError('El código debe tener como máximo 6 caracteres.')
     const n = Number.parseInt(piezas, 10)
     if (!(n >= 1 && n <= 99)) return setError('Las piezas deben ser un número entero entre 1 y 99.')
     let nuevo: Renglon
-    if ('nuevo' in buscado) {
-      if (!producto.nombre.trim()) return setError('Elige o escribe el producto del código nuevo.')
-      if (!precio.trim()) return setError('Escribe el precio de venta del código nuevo.')
-      nuevo = { codigo: buscado.codigo, producto: producto.nombre, productoId: producto.id, precio, piezas: n, registrado: false }
+    if ('nuevo' in encontrado) {
+      if (!producto.nombre.trim()) return setError('Código nuevo: elija o escriba el producto.')
+      if (!precio.trim()) return setError('Código nuevo: escriba el precio de venta.')
+      nuevo = { codigo: c, producto: producto.nombre, productoId: producto.id, precio, piezas: n, registrado: false }
     } else {
-      nuevo = { codigo: buscado.codigo, producto: buscado.producto, productoId: null, precio: String(buscado.precio), piezas: n, registrado: true }
+      nuevo = { codigo: c, producto: encontrado.producto, productoId: null, precio: String(encontrado.precio), piezas: n, registrado: true }
     }
     // Un código que ya está en la lista no se repite: se le suman las piezas (sin distinguir mayúsculas).
     setRenglones((rs) =>
@@ -193,8 +202,8 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           }}
           onKeyDown={intro(() => void buscar(codigo))}
         />
-        <NexInput ref={refPiezas} label="Piezas" inputMode="numeric" autoComplete="off" value={piezas} onChange={(e) => setPiezas(e.target.value)} onKeyDown={intro(agregar)} />
-        <div className="caja__imprimir-ancho">
+        <NexInput ref={refPiezas} label="Piezas" inputMode="numeric" autoComplete="off" value={piezas} onChange={(e) => setPiezas(e.target.value)} onKeyDown={intro(() => void agregar())} />
+        <div>
           {registrado ? (
             <NexInput label="Producto" value={formatearNombre(registrado.producto)} disabled readOnly />
           ) : (
@@ -219,7 +228,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       </div>
       <div className="caja__imprimir-estado">
         <span className="caja__nota">{estadoCodigo}</span>
-        <NexButton appearance="outlined" density="compact" onClick={agregar}>
+        <NexButton appearance="outlined" density="compact" onClick={() => void agregar()}>
           Agregar a la lista
         </NexButton>
       </div>

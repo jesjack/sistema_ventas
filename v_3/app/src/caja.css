@@ -569,11 +569,9 @@ body,
 /* IMPRIMIR CÓDIGOS: como el diálogo de la v2 (código y piezas, producto, precio; la lista; imprimir). */
 .caja__imprimir-campos {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px;
+  /* Código | Piezas, y debajo Producto | Precio. */
+  grid-template-columns: minmax(0, 1fr) 140px;
   gap: 8px 12px;
-}
-.caja__imprimir-ancho {
-  grid-column: 1 / -1;
 }
 .caja__imprimir-estado {
   display: flex;
