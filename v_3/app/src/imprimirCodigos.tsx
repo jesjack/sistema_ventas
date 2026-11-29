@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexInput } from '@nexfluid/react'
+import { NexButton, NexCombobox, NexInput } from '@nexfluid/react'
 import { dinero } from './carrito.ts'
 import { BuscadorProducto } from './codigos.tsx'
 import { formatearNombre } from './catalogo.tsx'
@@ -36,7 +36,24 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
   const [buscado, setBuscado] = useState<{ codigo: string; producto: string; precio: number } | { codigo: string; nuevo: true } | null>(null)
   const [producto, setProducto] = useState<{ nombre: string; id: number | null }>({ nombre: '', id: null })
   const [precio, setPrecio] = useState('')
-  const [piezas, setPiezas] = useState('3')
+  const [piezas, setPiezas] = useState('1')
+  // "Elegir…" del código: los registrados que coinciden con lo escrito (por código o producto).
+  const [sugeridos, setSugeridos] = useState<{ codigo: string; producto: string; precio: number }[]>([])
+  useEffect(() => {
+    const texto = codigo.trim()
+    if (!texto || buscado) {
+      setSugeridos([])
+      return
+    }
+    let vigente = true
+    invoke<{ codigos: { codigo: string; producto: string; precio: number }[] }>('codigos_barras', { filtro: texto }).then(
+      (r) => vigente && setSugeridos(r.codigos.slice(0, 8)),
+      () => {},
+    )
+    return () => {
+      vigente = false
+    }
+  }, [codigo, buscado])
   const [error, setError] = useState<string | null>(null)
   const [imprimiendo, setImprimiendo] = useState(false)
   const [estado, setEstado] = useState<{ real: boolean; conectada: boolean } | null>(null)
@@ -100,7 +117,9 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     )
     setCodigo('')
     setBuscado(null)
-    setPiezas('3')
+    setProducto({ nombre: '', id: null })
+    setPrecio('')
+    setPiezas('1')
     setError(null)
     requestAnimationFrame(() => refCodigo.current?.focus())
   }
@@ -135,55 +154,76 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     }
   }
 
+  const nuevo = buscado !== null && 'nuevo' in buscado
+  const registrado = buscado !== null && !('nuevo' in buscado) ? buscado : null
+  const estadoCodigo = !buscado
+    ? 'Escriba o escanee el código y pulse Intro.'
+    : nuevo
+      ? 'Código nuevo: elija el producto y el precio; se registrará al imprimir.'
+      : 'Código registrado: se imprime con su producto y su precio.'
+
   return (
     <div className="caja__cobro">
       <div className="caja__catalogo-cabecera">
-        <p className="caja__cobro-total">Imprimir códigos</p>
+        <p className="caja__cobro-total">Imprimir varios códigos</p>
         <span className="caja__nota">
           Etiquetadora:{' '}
           {estado === null ? '…' : !estado.real ? 'simulada' : estado.conectada ? 'conectada' : <strong>apagada o desconectada</strong>}
         </span>
       </div>
-      <div className="caja__imprimir-entrada">
-        <NexInput
+      <p className="caja__nota">
+        Agregue cada código con su producto, su precio y cuántas piezas imprimir. Caben 3 piezas por etiqueta, aunque sean de códigos
+        distintos.
+      </p>
+      <div className="caja__imprimir-campos">
+        <NexCombobox
           ref={refCodigo}
-          label="Código"
-          description="Escríbelo o escanéalo · Intro"
-          autoComplete="off"
+          label="Código (máx. 6)"
           value={codigo}
-          onChange={(e) => {
-            setCodigo(e.target.value)
+          options={sugeridos.map((c) => ({ value: c.codigo, label: c.codigo, description: `${formatearNombre(c.producto)} · ${dinero(c.precio)}` }))}
+          filter={false}
+          tabSelects
+          onValueChange={(v) => {
+            setCodigo(v)
             setBuscado(null)
+          }}
+          onOptionSelect={(o) => {
+            setCodigo(o.label)
+            void buscar(o.label)
           }}
           onKeyDown={intro(() => void buscar(codigo))}
         />
         <NexInput ref={refPiezas} label="Piezas" inputMode="numeric" autoComplete="off" value={piezas} onChange={(e) => setPiezas(e.target.value)} onKeyDown={intro(agregar)} />
-      </div>
-      {buscado && !('nuevo' in buscado) && (
-        <p className="caja__nota">
-          {formatearNombre(buscado.producto)} · {dinero(buscado.precio)} · Intro en Piezas lo agrega
-        </p>
-      )}
-      {buscado && 'nuevo' in buscado && (
-        <div className="caja__imprimir-nuevo">
-          <p className="caja__nota">
-            <strong>{buscado.codigo}</strong> no está registrado: se registra al imprimir con este producto y precio.
-          </p>
-          <BuscadorProducto
-            nombre={producto.nombre}
-            autoFocus
-            cambiar={(nombre, id) => setProducto({ nombre, id })}
-            alElegir={() => requestAnimationFrame(() => refPrecio.current?.focus())}
-          />
-          <NexInput ref={refPrecio} label="Precio de venta" inputMode="decimal" leading="$" autoComplete="off" value={precio} onChange={(e) => setPrecio(e.target.value)} onKeyDown={intro(() => refPiezas.current?.select())} />
+        <div className="caja__imprimir-ancho">
+          {registrado ? (
+            <NexInput label="Producto" value={formatearNombre(registrado.producto)} disabled readOnly />
+          ) : (
+            <BuscadorProducto
+              nombre={producto.nombre}
+              cambiar={(nombre, id) => setProducto({ nombre, id })}
+              alElegir={() => requestAnimationFrame(() => refPrecio.current?.focus())}
+            />
+          )}
         </div>
-      )}
-      <div className="caja__cobro-acciones">
+        <NexInput
+          ref={refPrecio}
+          label="Precio"
+          inputMode="decimal"
+          leading="$"
+          autoComplete="off"
+          value={registrado ? registrado.precio.toFixed(2) : precio}
+          disabled={!!registrado}
+          onChange={(e) => setPrecio(e.target.value)}
+          onKeyDown={intro(() => refPiezas.current?.select())}
+        />
+      </div>
+      <div className="caja__imprimir-estado">
+        <span className="caja__nota">{estadoCodigo}</span>
         <NexButton appearance="outlined" density="compact" onClick={agregar}>
           Agregar a la lista
         </NexButton>
       </div>
-      <ul className="caja__catalogo-lista">
+      <ul className="caja__catalogo-lista caja__imprimir-lista">
         {renglones.map((r, i) => (
           <li key={r.codigo} className="caja__catalogo-item">
             <span>
@@ -195,25 +235,29 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
             </NexButton>
           </li>
         ))}
-        {renglones.length === 0 && <li className="caja__nota">La lista está vacía.</li>}
       </ul>
-      {renglones.length > 0 && (
-        <p className="caja__nota">
-          Total: {plural(total, 'pieza', 'piezas')} en {plural(etiquetas, 'etiqueta', 'etiquetas')}.
-          {faltan > 0 && ` ${faltan === 1 ? 'Falta 1 pieza' : `Faltan ${faltan} piezas`} para llenar la última etiqueta.`}
-        </p>
-      )}
+      <div className="caja__imprimir-estado">
+        <span className="caja__nota">
+          {renglones.length === 0
+            ? 'La lista está vacía.'
+            : `Total: ${plural(total, 'pieza', 'piezas')} en ${plural(etiquetas, 'etiqueta', 'etiquetas')}.` +
+              (faltan > 0 ? ` ${faltan === 1 ? 'Falta 1 pieza' : `Faltan ${faltan} piezas`} para llenar la última etiqueta.` : '')}
+        </span>
+        <NexButton appearance="ghost" density="compact" disabled={!renglones.length} onClick={() => setRenglones([])}>
+          Vaciar lista
+        </NexButton>
+      </div>
       {error && (
         <p className="caja__aviso caja__aviso--danger" role="alert">
           {error}
         </p>
       )}
-      <div className="caja__cobro-acciones">
+      <div className="caja__cobro-acciones caja__imprimir-acciones">
         <NexButton appearance="filled" disabled={imprimiendo || !renglones.length} onClick={() => void imprimir()}>
           {imprimiendo ? 'Imprimiendo…' : 'Imprimir'}
         </NexButton>
         <NexButton appearance="ghost" onClick={props.cerrar}>
-          Cerrar (la lista se conserva)
+          Cancelar
         </NexButton>
       </div>
     </div>
