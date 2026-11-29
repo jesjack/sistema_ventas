@@ -34,7 +34,7 @@ haga todo lo que hace la v2.
 | 0 | Prototipo: Tauri + NexFluid en la PC de la caja, medir | **Hecha** (2026-11-24, también en release) |
 | 1 | Núcleo en Rust: reglas de la v2 probadas contra ella, base propia de la v3 con importación, turno y permisos | **Hecha** (2026-11-24, §8) |
 | 2 | Pantalla de venta completa (captura, carrito, cobro, VENTAS REALIZADAS), en paralelo con la v2 sobre una copia | **Bloque 1 hecho** (§9); faltan corte, catálogo, códigos de barras, admin. de botones, prueba en paralelo |
-| 3 | Hardware: ticket, cajón (reglas D21/D23), etiquetas | **Casi hecha** (§10): ticket y cajón probados en la impresora real; etiquetas listas, falta probarlas en la NIIMBOT real |
+| 3 | Hardware: ticket, cajón (reglas D21/D23), etiquetas | **Hecha** (§10): ticket, cajón y etiquetas probados en el hardware real (2026-11-28) |
 | 4 | Administración: usuarios, roles, turnos, botones | |
 | 5 | Cámaras en Rust dentro de la app: embudo al DVR, vivo, grabaciones, "VER EN CÁMARAS" (ver `camaras_v3.md`) | Video probado (2026-11-24) |
 | 6 | Instaladores de Tauri (.deb) con sus dependencias (`gstreamer1.0-plugins-bad`, VA-API) | `.deb` probado |
@@ -390,6 +390,20 @@ impresión a la vez, en otro hilo); pantalla IMPRIMIR CÓDIGOS (`src/imprimirCod
 piezas; lista con resumen de etiquetas; registra los nuevos y luego imprime (si la NIIMBOT real está
 APAGADA —casi siempre lo está— avisa sin registrar nada; la lista se conserva). Falta probarla en la
 NIIMBOT real.
+
+**NIIMBOT real: probada el 2026-11-28, imprime completo.** Lecciones (los bytes eran idénticos a la
+v2 y aun así fallaba; la prueba con impresora falsa no ve TIEMPOS):
+- Leer el puerto como pyserial `read(1024, timeout=0.5)`: esperar el medio segundo COMPLETO; esa
+  pausa tras cada orden le da tiempo a la B1. Regresar en cuanto llega algo hacía que arrancara y se
+  detuviera.
+- Esperar el fin como la v2: `struct.unpack(">HBB")` solo acepta 4 bytes; con la respuesta más larga
+  de la B1 la v2 sigue esperando (hasta 15 s). Aceptar ≥ 4 cerraba al empezar: imprimía un tercio.
+- Cada paquete se manda solo (`tcdrain`).
+- Cortar impresiones a medias dejó a la B1 TRABADA (ni la v2 imprimía; tampoco respondía a
+  `get_info`): se arregló desconectando y reconectando el USB. Con el puerto presente la B1 puede
+  estar apagada o dormida (el puerto existe por el cable). Diagnóstico: `datos/niimbot.log` guarda la
+  conversación de la última impresión real. (ModemManager la marca `ID_MM_CANDIDATE=1`; no fue la
+  causa, pero si da guerra: `ENV{ID_MM_DEVICE_IGNORE}="1"` en la regla de udev.)
 
 **Todo el hardware va SIMULADO por defecto** mientras la v2 sea la oficial (interruptores en
 Desarrollador; o `CAJA_HARDWARE=1`, `CAJA_ETIQUETADORA=1`): el último ticket en `ultimo_ticket.bin`,
