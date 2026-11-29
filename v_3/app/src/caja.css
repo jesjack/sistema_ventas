@@ -572,6 +572,8 @@ body,
   /* Código | Piezas, y debajo Producto | Precio. */
   grid-template-columns: minmax(0, 1fr) 140px;
   gap: 8px 12px;
+  /* Arriba: si no, el campo con descripción (Producto) estira la fila y Precio queda corrido. */
+  align-items: start;
 }
 .caja__imprimir-estado {
   display: flex;
