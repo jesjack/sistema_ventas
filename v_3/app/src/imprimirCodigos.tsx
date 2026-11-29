@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexCombobox, NexInput } from '@nexfluid/react'
+import { NexButton, NexCombobox, NexIcon, NexIconButton, NexInput } from '@nexfluid/react'
 import { dinero } from './carrito.ts'
 import { BuscadorProducto } from './codigos.tsx'
 import { formatearNombre } from './catalogo.tsx'
@@ -19,6 +19,63 @@ interface Renglon {
   piezas: number
   /** Ya estaba registrado (si no, se registra al imprimir). */
   registrado: boolean
+}
+
+const sinAcentos = (t: string) => t.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+
+/** Una opción de la lista completa (la lupa): lo que se elige y lo que se muestra. */
+interface Opcion {
+  valor: string
+  id?: number
+  texto: string
+  detalle?: string
+}
+
+/** La lista completa para elegir sin teclear (las lupas de Código y Producto, como "Elegir…" de la
+    v2): un filtro opcional, clic elige, Intro elige el primero, Escape cierra. */
+function ListaParaElegir(props: { titulo: string; opciones: Opcion[]; elegir: (o: Opcion) => void; cerrar: () => void }) {
+  const [filtro, setFiltro] = useState('')
+  const f = sinAcentos(filtro.trim())
+  const visibles = f ? props.opciones.filter((o) => sinAcentos(`${o.texto} ${o.detalle ?? ''}`).includes(f)) : props.opciones
+  return (
+    <div className="caja__elegir">
+      <div className="caja__imprimir-estado">
+        <strong>{props.titulo}</strong>
+        <NexButton appearance="ghost" density="compact" onClick={props.cerrar}>
+          Cerrar lista
+        </NexButton>
+      </div>
+      <NexInput
+        label="Filtrar"
+        hideLabel
+        placeholder="Filtrar (opcional)"
+        density="compact"
+        autoFocus
+        autoComplete="off"
+        value={filtro}
+        onChange={(e) => setFiltro(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && visibles[0]) {
+            e.preventDefault()
+            props.elegir(visibles[0])
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            props.cerrar()
+          }
+        }}
+      />
+      <ul className="caja__catalogo-lista">
+        {visibles.map((o) => (
+          <li key={o.valor + (o.id ?? '')} role="option" aria-selected={false} className="caja__catalogo-item" onClick={() => props.elegir(o)}>
+            <span>{o.texto}</span>
+            {o.detalle && <span className="caja__nota">{o.detalle}</span>}
+          </li>
+        ))}
+        {visibles.length === 0 && <li className="caja__nota">Nada coincide.</li>}
+      </ul>
+    </div>
+  )
 }
 
 /** El borrador: sobrevive a cerrar la pantalla mientras la caja siga abierta (como la v2). */
@@ -60,6 +117,27 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
   const refCodigo = useRef<HTMLInputElement>(null)
   const refPiezas = useRef<HTMLInputElement>(null)
   const refPrecio = useRef<HTMLInputElement>(null)
+  // La lista completa abierta (lupa de Código o de Producto).
+  const [eligiendo, setEligiendo] = useState<{ que: 'codigo' | 'producto'; opciones: Opcion[] } | null>(null)
+  const abrirLista = async (que: 'codigo' | 'producto') => {
+    if (eligiendo?.que === que) return setEligiendo(null)
+    try {
+      const opciones: Opcion[] =
+        que === 'codigo'
+          ? (await invoke<{ codigos: { codigo: string; producto: string; precio: number }[] }>('codigos_barras', { filtro: '' })).codigos.map((c) => ({
+              valor: c.codigo,
+              texto: c.codigo,
+              detalle: `${formatearNombre(c.producto)} · ${dinero(c.precio)}`,
+            }))
+          : (await invoke<{ id: number; nombre: string }[]>('catalogo')).map((p) => ({ valor: p.nombre, id: p.id, texto: formatearNombre(p.nombre) }))
+      setEligiendo({ que, opciones })
+    } catch (e) {
+      setError(String(e))
+    }
+  }
+  const lupa = (que: 'codigo' | 'producto', etiqueta: string) => (
+    <NexIconButton label={etiqueta} density="compact" icon={<NexIcon name="search" />} onClick={() => void abrirLista(que)} />
+  )
 
   useEffect(() => {
     borrador = renglones
@@ -201,6 +279,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
             void buscar(o.label)
           }}
           onKeyDown={intro(() => void buscar(codigo))}
+          trailing={lupa('codigo', 'Elegir de todos los códigos registrados')}
         />
         <NexInput ref={refPiezas} label="Piezas" inputMode="numeric" autoComplete="off" value={piezas} onChange={(e) => setPiezas(e.target.value)} onKeyDown={intro(() => void agregar())} />
         <div>
@@ -209,6 +288,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           ) : (
             <BuscadorProducto
               nombre={producto.nombre}
+              trailing={lupa('producto', 'Elegir de todo el catálogo')}
               cambiar={(nombre, id) => setProducto({ nombre, id })}
               alElegir={() => requestAnimationFrame(() => refPrecio.current?.focus())}
             />
@@ -226,6 +306,23 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           onKeyDown={intro(() => refPiezas.current?.select())}
         />
       </div>
+      {eligiendo && (
+        <ListaParaElegir
+          titulo={eligiendo.que === 'codigo' ? 'Códigos registrados' : 'Catálogo de productos'}
+          opciones={eligiendo.opciones}
+          cerrar={() => setEligiendo(null)}
+          elegir={(o) => {
+            setEligiendo(null)
+            if (eligiendo.que === 'codigo') {
+              setCodigo(o.valor)
+              void buscar(o.valor)
+            } else {
+              setProducto({ nombre: o.valor, id: o.id ?? null })
+              requestAnimationFrame(() => refPrecio.current?.focus())
+            }
+          }}
+        />
+      )}
       <div className="caja__imprimir-estado">
         <span className="caja__nota">{estadoCodigo}</span>
         <NexButton appearance="outlined" density="compact" onClick={() => void agregar()}>

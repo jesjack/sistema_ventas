@@ -2,7 +2,7 @@
 // venta), y VER CÓDIGOS (buscar por código o producto, editar código, producto o precio).
 // Las reglas y los mensajes están en Rust (`registrar_codigo`, `actualizar_codigo`).
 
-import { useEffect, useRef, useState, type Ref } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { NexButton, NexCombobox, NexInput } from '@nexfluid/react'
 import { dinero } from './carrito.ts'
@@ -29,6 +29,8 @@ export function BuscadorProducto(props: {
   alElegir?: () => void
   refCampo?: Ref<HTMLInputElement>
   autoFocus?: boolean
+  /** Algo dentro del campo, a la derecha (p. ej. la lupa para elegir de la lista completa). */
+  trailing?: ReactNode
 }) {
   const [opciones, setOpciones] = useState<Producto[]>([])
   const consulta = useRef(0)
@@ -51,6 +53,7 @@ export function BuscadorProducto(props: {
       filter={false}
       tabSelects
       autoFocus={props.autoFocus}
+      trailing={props.trailing}
       onValueChange={(v) => props.cambiar(v, null)}
       onOptionSelect={(o) => {
         props.cambiar(o.label, Number(o.value))
