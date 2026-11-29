@@ -261,6 +261,18 @@ pierden: asignarlos otra vez.** Pendiente: pantalla de administración (D21).
 para aquí), botones configurables (P1, modelo de la v2), corte de caja desde la pantalla, prueba
 en paralelo con la v2 sobre una importación reciente.
 
+## 8b. Plan de cambio de la v2 a la v3 (decidido 2026-11-28)
+
+No habrá prueba en paralelo por parte de Nancy ni de la empleada (no son testers). Cuando la v3 esté
+COMPLETA, el usuario reemplaza el `.desktop` de la v2 por el de la v3 y ellas la usan como usuarias;
+su visto bueno es usarla día a día. Por eso, antes del cambio:
+- **Paridad completa** con lo que ellas usan de la v2 (lista a revisar con el usuario).
+- **Importación final** de la base real justo en el cambio (`reimportar_v2.sh`), con la v2 cerrada.
+- **Hardware REAL por defecto** en la instalación (escáner, ticket, cajón, NIIMBOT): lo simulado es
+  solo para desarrollo mientras la v2 sea la oficial.
+- **Regreso a la v2 posible**: conservar el `.desktop` y la base de la v2 intactos; decidir cómo
+  llevar a la v2 las ventas hechas en la v3 si hubiera que regresar.
+
 ## 9. Fase 2, bloque 1: la pantalla de venta (2026-11-24, revisada con el usuario)
 
 **Distribución (elegida por el usuario):** venta a la izquierda, columna fija de botones a la
@@ -356,7 +368,8 @@ de NexMorph en WebKitGTK (dejaba rastro al achicarse); NexSheets `headerHeight`,
 `headerOrientation`, `rowLabels`, `rowHeaderWidth`. Llevarlo a la caja: `v_3/app/empaquetar_nexfluid.sh`.
 
 **Siguiente:**
-- **Prueba en paralelo:** el usuario repetirá en la v3 las ventas del día (la v2 sigue oficial).
+- **Prueba en paralelo:** solo la hace el usuario (jesjack) cuando quiere; ya hubo una (2026-11-26).
+  Nancy y la empleada NO hacen pruebas: no son testers.
   Antes: `v_3/app/scripts/reimportar_v2.sh` (con la caja v3 cerrada): copia la v2 en solo lectura,
   importa a una base nueva y CONSERVA de la v3 anterior permisos, botones, códigos de caja y
   correcciones (`importar::conservar_de_v3`; ensayado: todo igual, Miriam se crea). Guarda la
