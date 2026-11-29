@@ -79,7 +79,7 @@ impl Etiquetadora {
             return Ok(());
         }
         let puerto = buscar_puerto().ok_or("No se encontró la etiquetadora NIIMBOT.")?;
-        let resultado = Serie::abrir(&puerto).and_then(|serie| {
+        let resultado = Serie::abrir(&puerto, Some(carpeta.join("niimbot.log"))).and_then(|serie| {
             let mut cliente = Niimbot::nueva(serie);
             for (i, m) in etiquetas.iter().enumerate() {
                 cliente.imprimir(m, 1, i + 1 == etiquetas.len())?;
@@ -124,10 +124,16 @@ fn buscar_puerto() -> Option<PathBuf> {
 
 /// El puerto serie en modo crudo a 115200 (la B1 es CDC-ACM: la velocidad no importa, pero así
 /// lo abre niimprint).
-struct Serie(File);
+/// `registro`: cada paquete enviado y lo recibido, con su tiempo (para diagnosticar con la B1 real).
+struct Serie(File, Option<(File, std::time::Instant)>);
 
 impl Serie {
-    fn abrir(ruta: &Path) -> Result<Self, String> {
+    fn anotar(&mut self, texto: String) {
+        if let Some((f, inicio)) = &mut self.1 {
+            let _ = writeln!(f, "{:>8.3} {texto}", inicio.elapsed().as_secs_f64());
+        }
+    }
+    fn abrir(ruta: &Path, registro: Option<PathBuf>) -> Result<Self, String> {
         let f = std::fs::OpenOptions::new().read(true).write(true).open(ruta).map_err(|e| format!("No se pudo abrir {}: {e}", ruta.display()))?;
         let fd = f.as_raw_fd();
         // SAFETY: termios sobre un descriptor abierto que vive en `f`.
@@ -140,7 +146,8 @@ impl Serie {
                 libc::tcsetattr(fd, libc::TCSANOW, &t);
             }
         }
-        Ok(Self(f))
+        let registro = registro.and_then(|r| File::create(r).ok()).map(|f| (f, std::time::Instant::now()));
+        Ok(Self(f, registro))
     }
 }
 
@@ -150,6 +157,11 @@ impl Transporte for Serie {
     /// paquetes quedaban partidos entre paquetes USB de 64 bytes y la B1 solo imprimía el primer
     /// tercio de la etiqueta (2026-11-28). La v2, más lenta, los mandaba uno por uno sin querer.
     fn escribir(&mut self, datos: &[u8]) -> Result<(), String> {
+        if datos.get(2) != Some(&0x85) || datos.get(5) == Some(&0) && datos.get(4) == Some(&0) {
+            // Los renglones (0x85) son muchos: solo se anota el primero.
+            let hex: String = datos.iter().take(24).map(|b| format!("{b:02x}")).collect();
+            self.anotar(format!("ENVÍA tipo {:#04x} ({} bytes) {hex}", datos.get(2).copied().unwrap_or(0), datos.len()));
+        }
         self.0.write_all(datos).map_err(|e| format!("No se pudo escribir a la etiquetadora: {e}"))?;
         // SAFETY: descriptor abierto que vive en `self.0`.
         unsafe { libc::tcdrain(self.0.as_raw_fd()) };
@@ -179,6 +191,10 @@ impl Transporte for Serie {
                 break;
             }
             datos.extend_from_slice(&buf[..n]);
+        }
+        if !datos.is_empty() {
+            let hex: String = datos.iter().map(|b| format!("{b:02x}")).collect();
+            self.anotar(format!("RECIBE ({} bytes) {hex}", datos.len()));
         }
         Ok(datos)
     }
