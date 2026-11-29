@@ -350,6 +350,19 @@ pub fn leyenda_con_precio(codigo: &str, precio: f64) -> String {
     format!("{}{codigo}", redondear(precio * 100.0))
 }
 
+impl crate::base::Base {
+    /// Deja constancia de que se mandó a imprimir un código (`registrar_impresion` de la v2):
+    /// `etiquetas` en cuántas salió, `piezas` cuántas veces en total. Siempre Code 128 en vertical.
+    pub fn registrar_impresion(&mut self, codigo: &str, etiquetas: usize, piezas: usize, momento: &crate::ventas::Momento, sesion_id: Option<i64>) -> Result<(), crate::base::ErrorBase> {
+        self.con.execute(
+            "INSERT INTO impresiones_codigos_barras (fecha, hora, codigo_barras, copias, horizontal, codificador, sesion_id, piezas)
+             VALUES (?1, ?2, ?3, ?4, 0, 'Code 128', ?5, ?6)",
+            rusqlite::params![momento.fecha, momento.hora, codigo.trim(), etiquetas as i64, sesion_id, piezas as i64],
+        )?;
+        Ok(())
+    }
+}
+
 // ---- El protocolo de la NIIMBOT (niimprint) --------------------------------------------------
 
 /// `55 55 · tipo · largo · datos · XOR · AA AA`.

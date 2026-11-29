@@ -34,7 +34,7 @@ haga todo lo que hace la v2.
 | 0 | Prototipo: Tauri + NexFluid en la PC de la caja, medir | **Hecha** (2026-11-24, también en release) |
 | 1 | Núcleo en Rust: reglas de la v2 probadas contra ella, base propia de la v3 con importación, turno y permisos | **Hecha** (2026-11-24, §8) |
 | 2 | Pantalla de venta completa (captura, carrito, cobro, VENTAS REALIZADAS), en paralelo con la v2 sobre una copia | **Bloque 1 hecho** (§9); faltan corte, catálogo, códigos de barras, admin. de botones, prueba en paralelo |
-| 3 | Hardware: ticket, cajón (reglas D21/D23), etiquetas | |
+| 3 | Hardware: ticket, cajón (reglas D21/D23), etiquetas | **Casi hecha** (§10): ticket y cajón probados en la impresora real; etiquetas listas, falta probarlas en la NIIMBOT real |
 | 4 | Administración: usuarios, roles, turnos, botones | |
 | 5 | Cámaras en Rust dentro de la app: embudo al DVR, vivo, grabaciones, "VER EN CÁMARAS" (ver `camaras_v3.md`) | Video probado (2026-11-24) |
 | 6 | Instaladores de Tauri (.deb) con sus dependencias (`gstreamer1.0-plugins-bad`, VA-API) | `.deb` probado |
@@ -364,3 +364,37 @@ de NexMorph en WebKitGTK (dejaba rastro al achicarse); NexSheets `headerHeight`,
   para no duplicar las ventas del día al repetirlas.
 - Pendientes menores: pasar la ventana al frente al escanear (Wayland); ticket del corte (fase 3).
 
+## 10. Fase 3: hardware (2026-11-26/28)
+
+**Ticket y cajón (probados en la impresora real):** `nucleo::ticket` arma los bytes ESC/POS IDÉNTICOS
+a la v2 (comprobado byte por byte con `pruebas_v2/generar_tickets.py`, que corre el código real de la
+v2 con un encabezado INVENTADO: el RFC real no entra al repo). La app (`src-tauri/src/impresora.rs`)
+busca la impresora como la v2 descartando la NIIMBOT (aquí `lp0` es la NIIMBOT y `lp1` la de tickets),
+escribe con límite de 5 s y fuera del candado de la base. Venta: ticket (abre el cajón); F4: solo
+cajón; tarjeta: ticket sin cajón; corte: cajón + ticket del corte. La apertura solo se registra si
+el cajón se abrió (si no, evento FALLO AL ABRIR CAJA).
+
+**Datos de la tienda:** `datos/tienda.json` (FUERA de git), extraído de la v2 con
+`python3 -I scripts/configurar_tienda.py` (Python del SISTEMA: tiene `qrcode`; los tickets reales
+llevan QR). En otra PC hay que correrlo.
+
+**Etiquetas NIIMBOT:** `nucleo::etiqueta` — Code 128 (transcrito de python-barcode, tablas
+generadas), la etiqueta vertical de 3 piezas con la leyenda "precio en centavos + código" y el
+protocolo de niimprint. IDÉNTICO a la v2 pixel por pixel y byte por byte
+(`pruebas_v2/generar_etiquetas.py`): el texto usa la misma fuente (DejaVu Sans Mono de
+python-barcode, en `nucleo/fuentes/` con su licencia) con FreeType compilado dentro como PIL (hinting
+mono, avances 26.6 sin hinting, ancho del bbox por avances, x truncada). Solo Code 128 vertical (las
+106 impresiones reales son así). La app: `etiquetadora.rs` (puerto serie crudo por termios, una
+impresión a la vez, en otro hilo); pantalla IMPRIMIR CÓDIGOS (`src/imprimirCodigos.tsx`): código
+(escrito o escaneado: con la pantalla abierta el escáner va ahí), producto y precio si es nuevo,
+piezas; lista con resumen de etiquetas; registra los nuevos y luego imprime (si la NIIMBOT real está
+APAGADA —casi siempre lo está— avisa sin registrar nada; la lista se conserva). Falta probarla en la
+NIIMBOT real.
+
+**Todo el hardware va SIMULADO por defecto** mientras la v2 sea la oficial (interruptores en
+Desarrollador; o `CAJA_HARDWARE=1`, `CAJA_ETIQUETADORA=1`): el último ticket en `ultimo_ticket.bin`,
+las etiquetas en `ultima_etiqueta_N.pbm`, junto a la base.
+
+**Permisos (portables, sin grupos)**, ya puestos en la PC de la caja (el instalador de la fase 6
+los pondrá): `/etc/udev/rules.d/70-impresoras-caja.rules` con `TAG+="uaccess"` para 1a86:7584
+(tickets) y 3513:0002 (NIIMBOT, `usbmisc` y `tty`). La v2 imprime porque corre con sudo.

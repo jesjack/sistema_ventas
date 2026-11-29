@@ -11,6 +11,7 @@
 //! (`v_2/share/ventas.db`) ni ninguna otra con su esquema (el núcleo se niega a migrarla).
 
 mod escaner;
+mod etiquetadora;
 mod impresora;
 
 use std::path::{Path, PathBuf};
@@ -510,6 +511,114 @@ fn hacer_corte(estado: tauri::State<'_, Compartido>, impresora: tauri::State<'_,
     }
 }
 
+// ---- IMPRIMIR CÓDIGOS: etiquetas en la NIIMBOT (como imprimir_varios_codigos de la v2) ----------
+
+type Etiquetadora = Arc<etiquetadora::Etiquetadora>;
+
+#[derive(serde::Deserialize)]
+struct RenglonEtiqueta {
+    codigo: String,
+    /// Para un código nuevo: el producto (del catálogo o escrito) y su precio.
+    producto_id: Option<i64>,
+    producto: String,
+    precio: String,
+    piezas: usize,
+}
+
+#[derive(Serialize)]
+struct EtiquetasImpresas {
+    etiquetas: usize,
+    piezas: usize,
+    nuevos: usize,
+    simulada: bool,
+}
+
+/// Registra los códigos nuevos (si falla, no se imprime nada: así no salen etiquetas que el escáner
+/// no reconocería), arma las etiquetas de 3 piezas con la leyenda del precio, las imprime (en otro
+/// hilo: tarda) y deja constancia de cada código impreso.
+#[tauri::command]
+async fn imprimir_codigos(
+    estado: tauri::State<'_, Compartido>,
+    etiquetadora: tauri::State<'_, Etiquetadora>,
+    renglones: Vec<RenglonEtiqueta>,
+) -> Result<EtiquetasImpresas, String> {
+    use nucleo::etiqueta::{etiqueta_vertical, leyenda_con_precio, repartir_en_etiquetas};
+    let sesion = estado.lock().map_err(|e| e.to_string())?.sesion.clone().ok_or("No hay sesión abierta.")?;
+    if renglones.is_empty() {
+        return Err("No hay códigos para imprimir.".into());
+    }
+    // 1. Validar y averiguar el precio de cada código (registrado: el de la base; nuevo: el escrito).
+    let mut lista: Vec<(String, f64, usize)> = Vec::new();
+    let mut nuevos: Vec<(&RenglonEtiqueta, f64)> = Vec::new();
+    for r in &renglones {
+        let codigo = r.codigo.trim().to_string();
+        if !(1..=99).contains(&r.piezas) {
+            return Err(format!("Las piezas de {codigo} deben estar entre 1 y 99."));
+        }
+        nucleo::etiqueta::code128(&codigo)?;
+        let registrado = con_base(&estado, |b| b.buscar_codigo(&codigo).map_err(|e| e.to_string()))?;
+        let precio = match registrado {
+            Some(c) => c.precio,
+            None => {
+                if codigo.chars().count() > MAX_LARGO_CODIGO {
+                    return Err(format!("El código {codigo} debe tener como máximo {MAX_LARGO_CODIGO} caracteres."));
+                }
+                if r.producto_id.is_none() && r.producto.trim().is_empty() {
+                    return Err(format!("Falta el producto del código nuevo {codigo}."));
+                }
+                let p = leer_precio(&r.precio)?;
+                nuevos.push((r, p));
+                p
+            }
+        };
+        lista.push((codigo, precio, r.piezas));
+    }
+    // La NIIMBOT casi siempre está apagada: si es la real y no está, se avisa SIN registrar nada.
+    etiquetadora.lista()?;
+    // 2. Registrar los nuevos.
+    con_base(&estado, |b| {
+        for (r, precio) in &nuevos {
+            let producto_id = producto_para(b, r.producto_id, &r.producto, sesion.id)?;
+            b.registrar_codigo(r.codigo.trim(), producto_id, *precio, Some(sesion.id)).map_err(|e| format!("No se pudo registrar {}: {e}. No se imprimió nada.", r.codigo.trim()))?;
+        }
+        Ok(())
+    })?;
+    // 3. Las etiquetas.
+    let piezas: Vec<(&str, usize)> = lista.iter().map(|(c, _, n)| (c.as_str(), *n)).collect();
+    let leyendas: Vec<(String, String)> = lista.iter().map(|(c, p, _)| (c.clone(), leyenda_con_precio(c, *p))).collect();
+    let leyendas_ref: Vec<(&str, &str)> = leyendas.iter().map(|(c, l)| (c.as_str(), l.as_str())).collect();
+    let repartidas = repartir_en_etiquetas(&piezas);
+    let mapas = repartidas.iter().map(|e| etiqueta_vertical(e, &leyendas_ref)).collect::<Result<Vec<_>, _>>()?;
+    // 4. Imprimir sin bloquear la vista.
+    let (e, carpeta) = (etiquetadora.inner().clone(), carpeta_datos(&estado)?);
+    let simulada = !e.es_real();
+    tauri::async_runtime::spawn_blocking(move || e.imprimir(&mapas, &carpeta))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Los códigos quedaron registrados, pero no se pudieron imprimir: {e}"))?;
+    // 5. Constancia: en cuántas etiquetas salió cada código y cuántas piezas.
+    let momento = Momento::ahora();
+    con_base(&estado, |b| {
+        for (codigo, _, n) in &lista {
+            let en = repartidas.iter().filter(|e| e.iter().any(|c| *c == Some(codigo.as_str()))).count();
+            b.registrar_impresion(codigo, en, *n, &momento, Some(sesion.id)).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })?;
+    Ok(EtiquetasImpresas { etiquetas: repartidas.len(), piezas: piezas.iter().map(|(_, n)| n).sum(), nuevos: nuevos.len(), simulada })
+}
+
+#[tauri::command]
+fn estado_etiquetadora(etiquetadora: tauri::State<'_, Etiquetadora>) -> etiquetadora::EstadoEtiquetadora {
+    etiquetadora.estado()
+}
+
+#[tauri::command]
+fn etiquetadora_real(etiquetadora: tauri::State<'_, Etiquetadora>, activar: bool) -> etiquetadora::EstadoEtiquetadora {
+    etiquetadora.activar(activar);
+    etiquetadora.estado()
+}
+
 #[tauri::command]
 fn estado_impresora(impresora: tauri::State<'_, Impresora>) -> impresora::EstadoImpresora {
     impresora.estado()
@@ -837,6 +946,7 @@ pub fn run() {
       iniciar_latido(app.handle().clone());
       vigilar_turno(app.handle().clone());
       app.manage::<Impresora>(Arc::new(impresora::Impresora::nueva()));
+      app.manage::<Etiquetadora>(Arc::new(etiquetadora::Etiquetadora::nueva()));
       let lector = Arc::new(escaner::Escaner::default());
       escaner::iniciar(app.handle().clone(), lector.clone());
       app.manage(lector);
@@ -849,7 +959,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, estado_impresora, impresora_real])
+    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

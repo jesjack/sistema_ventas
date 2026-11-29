@@ -9,6 +9,7 @@ import { Icono } from './iconos.tsx'
 import { PanelCodigos, PanelRegistro } from './codigos.tsx'
 import { PanelCatalogo } from './catalogo.tsx'
 import { PanelBotones } from './adminBotones.tsx'
+import { PanelImprimirCodigos, destinoEscaneo } from './imprimirCodigos.tsx'
 import type { NexCorner, NexMotion, NexRadius } from '@nexfluid/react'
 import { agregarAlCarrito, dinero, leerNumero, totalDelCarrito, type FilaCarrito } from './carrito.ts'
 import { DetectorEscaner, type Escaneo } from './escaner.ts'
@@ -154,6 +155,7 @@ export default function App() {
   const [registroCodigo, setRegistroCodigo] = useState<string | null>(null)
   const [verCodigosBarras, setVerCodigosBarras] = useState(false)
   const [verCatalogo, setVerCatalogo] = useState(false)
+  const [verImprimir, setVerImprimir] = useState(false)
   // Pago exacto: se pide una segunda confirmación (Intro otra vez).
   const [confirmarExacto, setConfirmarExacto] = useState<null | ModoCobro>(null)
   // Solo lectura (como la tabla de la hoja de Calc en la v2): se deriva del carrito. Los anchos se
@@ -428,6 +430,11 @@ export default function App() {
   }
 
   const procesarEscaneo = useCallback(async (escaneo: Escaneo) => {
+    // Con IMPRIMIR CÓDIGOS abierto, el código va a esa pantalla (no al carrito).
+    if (destinoEscaneo.actual) {
+      destinoEscaneo.actual(escaneo.codigo)
+      return
+    }
     // El escáner tecleó el código en el campo enfocado: se quita de ahí.
     const quitar = (v: string) => (v.endsWith(escaneo.codigo) ? v.slice(0, -escaneo.codigo.length) : v)
     setProducto(quitar)
@@ -478,6 +485,14 @@ export default function App() {
     return () => clearInterval(id)
   }, [])
   const simulado = impresora?.real ? '' : ' (simulado)'
+  const [etiquetadora, setEtiquetadora] = useState<{ real: boolean; estado: string; conectada: boolean } | null>(null)
+  useEffect(() => {
+    if (vista !== 'desarrollador') return
+    const leer = () => invoke<{ real: boolean; estado: string; conectada: boolean }>('estado_etiquetadora').then(setEtiquetadora, () => {})
+    leer()
+    const id = setInterval(leer, 2000)
+    return () => clearInterval(id)
+  }, [vista])
   useEffect(() => {
     const quitar = listen<string>('escaneo', (e) => {
       setVista('carrito')
@@ -734,7 +749,7 @@ export default function App() {
         return () => setVerCatalogo(true)
       case 'imprimir_codigo_de_barras':
       case 'imprimir_varios_codigos':
-        return 'Llega con las impresoras (fase 3).'
+        return () => setVerImprimir(true)
       case 'ver_camaras':
         return 'Llega con las cámaras (fase 5).'
       default:
@@ -933,6 +948,26 @@ export default function App() {
         <NexMorph key={b.id} open={pideCodigo !== null} onOpenChange={(abierto) => !abierto && (setPideCodigo(null), enfocarProducto())}>
           <NexMorph.Source>{boton}</NexMorph.Source>
           {modalCodigo}
+        </NexMorph>
+      )
+    if (b.accion === 'imprimir_varios_codigos' || b.accion === 'imprimir_codigo_de_barras')
+      return (
+        <NexMorph key={b.id} open={verImprimir} onOpenChange={(abierto) => !abierto && (setVerImprimir(false), enfocarProducto())}>
+          <NexMorph.Source>{boton}</NexMorph.Source>
+          <NexMorph.Target label="Imprimir códigos" className="caja__modal" size="content" panelStyle={{ width: 'min(640px, calc(100vw - 32px))' }}>
+            <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+              {verImprimir && (
+                <PanelImprimirCodigos
+                  cerrar={() => (setVerImprimir(false), enfocarProducto())}
+                  listo={(texto) => {
+                    setVerImprimir(false)
+                    setAviso({ tono: 'success', texto: `Impresas: ${texto}` })
+                    enfocarProducto()
+                  }}
+                />
+              )}
+            </NexProvider>
+          </NexMorph.Target>
         </NexMorph>
       )
     if (b.accion === 'autocompletado')
@@ -1237,6 +1272,20 @@ export default function App() {
                 onChange={(e) => void invoke<{ real: boolean; estado: string }>('impresora_real', { activar: e.target.checked }).then(setImpresora)}
               />
               {impresora && <p className="caja__nota">Estado: {impresora.estado}</p>}
+
+              <NexCheckbox
+                label="Etiquetadora NIIMBOT real"
+                description="Imprime las etiquetas de IMPRIMIR CÓDIGOS. Apagado, se simula: cada etiqueta queda como ultima_etiqueta_N.pbm junto a la base."
+                checked={etiquetadora?.real ?? false}
+                onChange={(e) =>
+                  void invoke<{ real: boolean; estado: string; conectada: boolean }>('etiquetadora_real', { activar: e.target.checked }).then(setEtiquetadora)
+                }
+              />
+              {etiquetadora && (
+                <p className="caja__nota">
+                  Estado: {etiquetadora.estado} · {etiquetadora.conectada ? 'NIIMBOT conectada' : 'NIIMBOT apagada o desconectada'}
+                </p>
+              )}
 
               <h3>Escáner</h3>
               <NexCheckbox

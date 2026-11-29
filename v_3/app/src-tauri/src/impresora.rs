@@ -94,7 +94,7 @@ fn escribir_con_limite(dispositivo: &Path, bytes: Vec<u8>) -> Result<(), String>
 }
 
 /// El fabricante USB de un /dev (por sysfs), para descartar la etiquetadora.
-fn fabricante(dispositivo: &Path) -> Option<(String, String)> {
+pub(crate) fn fabricante(dispositivo: &Path) -> Option<(String, String)> {
     let nombre = dispositivo.file_name()?.to_str()?;
     let clase = ["usbmisc", "tty", "usb", "printer"].iter().map(|s| PathBuf::from(format!("/sys/class/{s}/{nombre}"))).find(|p| p.exists())?;
     let mut nodo = std::fs::canonicalize(clase.join("device")).ok()?;

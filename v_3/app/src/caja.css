@@ -565,3 +565,18 @@ body,
 .caja__total--ventas strong {
   font-size: var(--nx-text-title, 1.6rem);
 }
+
+/* IMPRIMIR CÓDIGOS */
+.caja__imprimir-entrada {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: 12px;
+}
+.caja__imprimir-nuevo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--nx-control-radius);
+  background: var(--nx-surface-sunken);
+}

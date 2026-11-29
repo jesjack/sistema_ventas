@@ -23,7 +23,7 @@ interface Producto {
 }
 
 /** Producto del catálogo con autocompletado (Tab elige). Si se escribe uno que no está, `id` es null. */
-function BuscadorProducto(props: {
+export function BuscadorProducto(props: {
   nombre: string
   cambiar: (nombre: string, id: number | null) => void
   alElegir?: () => void
