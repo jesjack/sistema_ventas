@@ -145,8 +145,15 @@ impl Serie {
 }
 
 impl Transporte for Serie {
+    /// Cada paquete sale SOLO: se espera a que termine de transmitirse (tcdrain) antes del
+    /// siguiente. Escritos de golpe, Linux juntaba varios renglones en una transferencia USB, los
+    /// paquetes quedaban partidos entre paquetes USB de 64 bytes y la B1 solo imprimía el primer
+    /// tercio de la etiqueta (2026-11-28). La v2, más lenta, los mandaba uno por uno sin querer.
     fn escribir(&mut self, datos: &[u8]) -> Result<(), String> {
-        self.0.write_all(datos).map_err(|e| format!("No se pudo escribir a la etiquetadora: {e}"))
+        self.0.write_all(datos).map_err(|e| format!("No se pudo escribir a la etiquetadora: {e}"))?;
+        // SAFETY: descriptor abierto que vive en `self.0`.
+        unsafe { libc::tcdrain(self.0.as_raw_fd()) };
+        Ok(())
     }
     /// EXACTAMENTE como `serial.Serial(timeout=0.5).read(1024)` de la v2: junta lo que llegue
     /// durante el medio segundo COMPLETO (o hasta 1024 bytes). No regresa en cuanto llega algo: esa
