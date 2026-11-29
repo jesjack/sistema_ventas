@@ -474,10 +474,14 @@ impl<T: Transporte> Niimbot<T> {
         }
         self.preguntar(0xE3, &[1], 1)?;
         if esperar_final {
-            // Hasta que termine (progreso 0 y 0), máximo 15 s; luego cerrar la impresión.
-            for _ in 0..150 {
+            // Hasta que termine (progreso 0 y 0), máximo 15 s; luego cerrar la impresión. EXACTAMENTE
+            // como la v2: `struct.unpack(">HBB", data)` solo acepta 4 bytes; si la respuesta trae más
+            // (la B1), el error se ignora y se sigue esperando. Aceptar 4 o más leía el progreso en 0
+            // al empezar y cerraba en seguida: la B1 se detenía a un tercio de la etiqueta.
+            let limite = std::time::Instant::now() + Duration::from_secs(15);
+            while std::time::Instant::now() < limite {
                 if let Ok(d) = self.preguntar(0xA3, &[1], 16) {
-                    if d.len() >= 4 && d[2] == 0 && d[3] == 0 {
+                    if d.len() == 4 && d[2] == 0 && d[3] == 0 {
                         break;
                     }
                 }
