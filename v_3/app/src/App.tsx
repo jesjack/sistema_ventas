@@ -192,12 +192,13 @@ export default function App() {
   const [estadoCaja, setEstadoCaja] = useState<EstadoCaja | null>(null)
   const [pruebaFrente, setPruebaFrente] = useState<string | null>(null)
   const [actualizacion, setActualizacion] = useState<EstadoActualizacion>({ paso: 'quieto' })
-  // Prueba de los cuadros negros (2026-12-03): sin la sombra con `filter` de las membranas SVG.
-  const [sinSombraSvg, setSinSombraSvg] = useState(() => localStorage.getItem('caja.sinSombraSvg') === '1')
-  useEffect(() => {
-    document.documentElement.classList.toggle('caja--sin-sombra-svg', sinSombraSvg)
-    localStorage.setItem('caja.sinSombraSvg', sinSombraSvg ? '1' : '0')
-  }, [sinSombraSvg])
+  // Cuadros negros (2026-12-03): WebKitGTK los deja con la sombra `filter` de las membranas SVG.
+  // Por defecto, la sombra CSS de NexFluid (`membraneShadow="box"`); el panel de Desarrollador puede
+  // volver a la original para comparar.
+  const [sombraMembranas, setSombraMembranas] = useState<'box' | 'filter'>(() =>
+    localStorage.getItem('caja.sombraMembranas') === 'filter' ? 'filter' : 'box',
+  )
+  useEffect(() => localStorage.setItem('caja.sombraMembranas', sombraMembranas), [sombraMembranas])
   const [pideCodigo, setPideCodigo] = useState<string | null>(null)
   // CÓDIGOS DE CAJA: el modal para administrar la reserva (quien tiene "sin límite").
   const [verCodigos, setVerCodigos] = useState(false)
@@ -654,7 +655,7 @@ export default function App() {
   const modalVerificacion = corteHoy && (
               <NexMorph.Target label="Verificar corte" className="caja__modal" size="content" panelStyle={ESTILO_MODAL}>
                 {/* El panel se monta en <body>, fuera del NexProvider de la caja: se repite la forma. */}
-                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   <div className="caja__cobro">
                     <p className="caja__cobro-total">Cambio esperado: {dinero(corteHoy.total)}</p>
                     <p className="caja__nota">
@@ -792,7 +793,7 @@ export default function App() {
   const modalCobro = (
               <NexMorph.Target label="Cobrar" className="caja__modal" size="content" panelStyle={{ width: 'min(540px, calc(100vw - 32px))' }}>
                 {/* El panel se monta en <body>, fuera del NexProvider de la caja: se repite la forma. */}
-                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   {/* Intro, F4 y Escape en TODO el modal (no solo en el campo): si el foco quedó en el
                       panel o en un botón, Intro también cobra. */}
                   <div className="caja__cobro" onKeyDown={teclaCobro}>
@@ -844,7 +845,7 @@ export default function App() {
   const modalCodigo = (
               <NexMorph.Target label="Código de autorización" className="caja__modal" size="content" panelStyle={ESTILO_MODAL}>
                 {/* El panel se monta en <body>, fuera del NexProvider de la caja: se repite la forma. */}
-                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   <div className="caja__cobro">
                     <p className="caja__cobro-total">Abrir caja con código</p>
                     <NexInput
@@ -901,7 +902,7 @@ export default function App() {
   const modalCorte = (
               <NexMorph.Target label="Corte de caja" className="caja__modal" size="content" panelStyle={{ width: 'min(560px, calc(100vw - 32px))' }}>
                 {/* El panel se monta en <body>, fuera del NexProvider de la caja: se repite la forma. */}
-                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   <div className="caja__cobro">
                     <p className="caja__cobro-total">Corte de caja</p>
                     <p className="caja__nota">
@@ -983,7 +984,7 @@ export default function App() {
         <NexMorph key={b.id} open={verImprimir} onOpenChange={(abierto) => !abierto && (setVerImprimir(false), enfocarProducto())}>
           <NexMorph.Source>{boton}</NexMorph.Source>
           <NexMorph.Target label="Imprimir códigos" className="caja__modal" size="content" panelStyle={{ width: 'min(640px, calc(100vw - 32px))' }}>
-            <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+            <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
               {verImprimir && (
                 <PanelImprimirCodigos
                   cerrar={() => (setVerImprimir(false), enfocarProducto())}
@@ -1003,7 +1004,7 @@ export default function App() {
         <NexMorph key={b.id} open={verCatalogo} onOpenChange={(abierto) => !abierto && (setVerCatalogo(false), enfocarProducto())}>
           <NexMorph.Source>{boton}</NexMorph.Source>
           <NexMorph.Target label="Catálogo" className="caja__modal" size="content" panelStyle={{ width: 'min(720px, calc(100vw - 32px))' }}>
-            <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+            <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
               <PanelCatalogo cerrar={() => (setVerCatalogo(false), enfocarProducto())} />
             </NexProvider>
           </NexMorph.Target>
@@ -1014,7 +1015,7 @@ export default function App() {
         <NexMorph key={b.id} open={verCodigosBarras} onOpenChange={(abierto) => !abierto && (setVerCodigosBarras(false), enfocarProducto())}>
           <NexMorph.Source>{boton}</NexMorph.Source>
           <NexMorph.Target label="Códigos de barras" className="caja__modal" size="content" panelStyle={{ width: 'min(760px, calc(100vw - 32px))' }}>
-            <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+            <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
               <PanelCodigos cerrar={() => (setVerCodigosBarras(false), enfocarProducto())} />
             </NexProvider>
           </NexMorph.Target>
@@ -1060,6 +1061,7 @@ export default function App() {
       hitArea={hoverMembrana ? 'membrane' : 'box'}
       radius={redondez === 'tema' ? undefined : redondez}
       corner={esquina === 'tema' ? undefined : esquina}
+      membraneShadow={sombraMembranas}
       canvas
       className="caja"
       style={
@@ -1397,10 +1399,10 @@ export default function App() {
 
               <h3>Aspecto</h3>
               <NexCheckbox
-                label="Membranas sin sombra de filtro (prueba de los cuadros negros)"
-                description="Quita el drop-shadow de los SVG de botones y avisos, sospechoso de los rectángulos negros en WebKitGTK. Se guarda en este equipo."
-                checked={sinSombraSvg}
-                onChange={(e) => setSinSombraSvg(e.currentTarget.checked)}
+                label="Sombra de membranas sin filtro (evita los cuadros negros)"
+                description="Sombra CSS en botones, avisos y paneles en vez del drop-shadow sobre SVG, que en WebKitGTK deja rectángulos negros. Desmárcala sólo para comparar. Se guarda en este equipo."
+                checked={sombraMembranas === 'box'}
+                onChange={(e) => setSombraMembranas(e.currentTarget.checked ? 'box' : 'filter')}
               />
               <NexSelect
                 label="Tema"
@@ -1481,7 +1483,7 @@ export default function App() {
           <NexMorph open={registroCodigo !== null} onOpenChange={(abierto) => !abierto && (setRegistroCodigo(null), enfocarProducto())}>
             {registroCodigo !== null && (
               <NexMorph.Target label="Registrar código" className="caja__modal" size="content" panelStyle={ESTILO_MODAL}>
-                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   <PanelRegistro
                     key={registroCodigo}
                     codigo={registroCodigo}
@@ -1527,7 +1529,7 @@ export default function App() {
               </NexMorph.Source>
               <NexMorph.Target label="Códigos de caja" className="caja__modal" size="content" panelStyle={ESTILO_MODAL}>
                 {/* El panel se monta en <body>, fuera del NexProvider de la caja: se repite la forma. */}
-                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   <div className="caja__cobro">
                     <p className="caja__cobro-total">Códigos de caja</p>
                     <p className="caja__nota">
