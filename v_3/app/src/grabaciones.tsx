@@ -4,6 +4,7 @@
 // doble clic en un canal lo agranda, rueda sobre un canal acerca la imagen.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { NexButton } from '@nexfluid/react'
 import { CANALES, Reproductor, aTexto, deTexto, type CanalDia, type EstadoCanal, type Instantanea } from './reproductor.ts'
 import { LineaDelDia } from './lineaDelDia.tsx'
@@ -293,20 +294,17 @@ export function PanelGrabaciones() {
     return () => window.removeEventListener('resize', medir)
   }, [completa])
 
-  const pantallaCompleta = useCallback(() => {
-    const el = raiz.current
-    if (!el) return
-    if (document.fullscreenElement) void document.exitFullscreen()
-    else if (completa) setCompleta(false)
-    // Si la vista web no deja pantalla completa, al menos ocupa toda la ventana.
-    else el.requestFullscreen().then(undefined, () => setCompleta(true))
-  }, [completa])
+  // Pantalla completa: la VENTANA (Tauri) y, dentro, la vista ocupa todo. No se usa
+  // `requestFullscreen` de la vista web: con video, WebKitGTK cerraba la app de golpe.
+  const pantallaCompleta = useCallback(() => setCompleta((c) => !c), [])
 
   useEffect(() => {
-    const cambio = () => setCompleta(document.fullscreenElement === raiz.current)
-    document.addEventListener('fullscreenchange', cambio)
-    return () => document.removeEventListener('fullscreenchange', cambio)
-  }, [])
+    void getCurrentWindow()
+      .setFullscreen(completa)
+      .catch(() => {})
+  }, [completa])
+
+  useEffect(() => () => void getCurrentWindow().setFullscreen(false).catch(() => {}), [])
 
   const velocidad = (paso: number) => {
     const i = VELOCIDADES.indexOf(estado.velocidad)
@@ -337,7 +335,7 @@ export function PanelGrabaciones() {
       } else if (e.key === 'Escape' && grande !== null) {
         hecho()
         setGrande(null)
-      } else if (e.key === 'Escape' && completa && !document.fullscreenElement) {
+      } else if (e.key === 'Escape' && completa) {
         hecho()
         setCompleta(false)
       }

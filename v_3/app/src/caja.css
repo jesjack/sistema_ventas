@@ -649,8 +649,6 @@ body,
 }
 .grab[data-completa] { position: fixed; inset: 0; z-index: 50; padding: 10px; background: var(--nx-bg); grid-template-columns: minmax(0, 1fr); grid-template-areas: 'videos' 'controles' 'abajo'; }
 .grab[data-completa] .grab__lado { display: none; }
-.grab:fullscreen { padding: 10px; background: var(--nx-bg); grid-template-columns: minmax(0, 1fr); grid-template-areas: 'videos' 'controles' 'abajo'; }
-.grab:fullscreen .grab__lado { display: none; }
 .grab__lado { grid-area: lado; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; }
 .grab__calendario { display: flex; flex-direction: column; gap: 6px; }
 .grab__mes { display: flex; align-items: center; justify-content: space-between; font-weight: 600; text-transform: capitalize; }
