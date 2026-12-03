@@ -44,7 +44,8 @@
       "deb": {
         "section": "misc",
         "files": {
-          "/usr/lib/udev/rules.d/70-caja-v3.rules": "linux/70-caja-v3.rules"
+          "/usr/lib/udev/rules.d/70-caja-v3.rules": "linux/70-caja-v3.rules",
+          "/etc/xdg/autostart/sistema-de-ventas-escritorio.desktop": "linux/sistema-de-ventas-escritorio.desktop"
         },
         "postInstallScript": "linux/postinst.sh"
       }

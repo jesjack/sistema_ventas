@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Sistema de ventas: acceso directo en el escritorio
+Comment=Pone una sola vez el acceso directo de la caja en el escritorio de cada usuario
+Exec=caja --preparar-escritorio
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-Phase=Applications
+X-GNOME-Autostart-Delay=5

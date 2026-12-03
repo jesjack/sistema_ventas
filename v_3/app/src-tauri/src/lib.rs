@@ -9,6 +9,8 @@
 //! (`v_2/share/ventas.db`) ni ninguna otra con su esquema (el núcleo se niega a migrarla).
 
 mod escaner;
+#[cfg(unix)]
+mod escritorio;
 mod etiquetadora;
 mod impresora;
 
@@ -1075,6 +1077,12 @@ fn escaner_directo(escaner: tauri::State<'_, Arc<escaner::Escaner>>, activar: bo
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  // Lo corre el arranque automático al iniciar sesión (ver `escritorio`): no abre la caja.
+  #[cfg(unix)]
+  if std::env::args().any(|a| a == "--preparar-escritorio") {
+    println!("{}", escritorio::preparar());
+    return;
+  }
   // Todo lo que cree la caja (el diario de SQLite, el ticket simulado, niimbot.log…) queda escribible
   // por todos: en la carpeta compartida lo crea un usuario y lo sobrescribe otro.
   #[cfg(unix)]

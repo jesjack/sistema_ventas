@@ -110,8 +110,10 @@ fn no_es_de_tickets(dispositivo: &Path) -> bool {
     fabricante(dispositivo).is_some_and(|(vendor, nombre)| NO_SON_DE_TICKETS.contains(&vendor.as_str()) || nombre.contains("niimbot"))
 }
 
-/// Como `find_printer_device` de la v2: /dev/usb/lp*, puertos serie y /dev/lp*, sin la NIIMBOT
-/// (si solo queda ella, se usa como último recurso, como la v2).
+/// Como `find_printer_device` de la v2: /dev/usb/lp*, puertos serie y /dev/lp*, pero NUNCA la
+/// NIIMBOT. La v2 la usaba como último recurso; así, con la impresora de tickets desconectada, la
+/// orden del cajón iba a la etiquetadora, la escritura "funcionaba" y la venta quedaba como si el
+/// cajón se hubiera abierto (visto 2026-12-03). Sin impresora de tickets: error y FALLO AL ABRIR CAJA.
 fn buscar_dispositivo() -> Option<PathBuf> {
     let mut candidatos: Vec<PathBuf> = Vec::new();
     for patron in ["/dev/usb", "/dev"] {
@@ -128,8 +130,7 @@ fn buscar_dispositivo() -> Option<PathBuf> {
             candidatos.extend(v);
         }
     }
-    let (buenos, otros): (Vec<PathBuf>, Vec<PathBuf>) = candidatos.into_iter().partition(|p| !no_es_de_tickets(p));
-    buenos.into_iter().next().or_else(|| otros.into_iter().next())
+    candidatos.into_iter().find(|p| !no_es_de_tickets(p))
 }
 
 /// Los datos de la tienda para el ticket: `tienda.json` junto a la base (lo crea
