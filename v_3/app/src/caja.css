@@ -606,3 +606,6 @@ body,
   display: inline-flex;
   gap: 4px;
 }
+
+/* Prueba de los cuadros negros: sin el filtro drop-shadow de las membranas (panel de Desarrollador). */
+.caja--sin-sombra-svg .nx-surface[data-nx-drawn] > .nx-surface__shape { filter: none; }

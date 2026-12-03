@@ -192,6 +192,12 @@ export default function App() {
   const [estadoCaja, setEstadoCaja] = useState<EstadoCaja | null>(null)
   const [pruebaFrente, setPruebaFrente] = useState<string | null>(null)
   const [actualizacion, setActualizacion] = useState<EstadoActualizacion>({ paso: 'quieto' })
+  // Prueba de los cuadros negros (2026-12-03): sin la sombra con `filter` de las membranas SVG.
+  const [sinSombraSvg, setSinSombraSvg] = useState(() => localStorage.getItem('caja.sinSombraSvg') === '1')
+  useEffect(() => {
+    document.documentElement.classList.toggle('caja--sin-sombra-svg', sinSombraSvg)
+    localStorage.setItem('caja.sinSombraSvg', sinSombraSvg ? '1' : '0')
+  }, [sinSombraSvg])
   const [pideCodigo, setPideCodigo] = useState<string | null>(null)
   // CÓDIGOS DE CAJA: el modal para administrar la reserva (quien tiene "sin límite").
   const [verCodigos, setVerCodigos] = useState(false)
@@ -1390,6 +1396,12 @@ export default function App() {
               {actualizacion.paso === 'error' && <p className="caja__aviso caja__aviso--warning" role="alert">{actualizacion.texto}</p>}
 
               <h3>Aspecto</h3>
+              <NexCheckbox
+                label="Membranas sin sombra de filtro (prueba de los cuadros negros)"
+                description="Quita el drop-shadow de los SVG de botones y avisos, sospechoso de los rectángulos negros en WebKitGTK. Se guarda en este equipo."
+                checked={sinSombraSvg}
+                onChange={(e) => setSinSombraSvg(e.currentTarget.checked)}
+              />
               <NexSelect
                 label="Tema"
                 value={tema}
