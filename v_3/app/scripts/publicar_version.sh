@@ -60,7 +60,7 @@ git push -q origin v3 "$ETIQUETA"
 
 echo "== Release en GitHub"
 REPO="$(git remote get-url origin | sed -E 's#.*github\.com[:/]##; s#\.git$##')"
-gh release create "$ETIQUETA" -R "$REPO" --verify-tag --title "Caja $VERSION" --notes "$NOTAS" \
+gh release create "$ETIQUETA" -R "$REPO" --title "Caja $VERSION" --notes "$NOTAS" \
   "$SALIDA/$NOMBRE" "$SALIDA/$NOMBRE.sha256"
 echo "Listo: $ETIQUETA publicada. En la tienda: Desarrollador → Buscar actualización."
 echo "(El .deb también quedó en $APP/$DEB para instalarlo aquí mismo.)"
