@@ -424,7 +424,7 @@ los pondrá): `/etc/udev/rules.d/70-impresoras-caja.rules` con `TAG+="uaccess"` 
 
 ## 11. Instalada, actualizaciones y detalles (2026-12-03)
 
-- **La 0.1.1 está instalada en la PC de la caja** (`.deb`, Release `caja-v0.1.1` en GitHub). La
+- **La 0.1.2 está instalada en la PC de la caja** (Releases `caja-v0.1.1` y `caja-v0.1.2` en GitHub). La
   base de `/var/lib/sistema-ventas/` es **de PRUEBA** (copia de la de desarrollo): borrarla
   (`ventas.db`, `tienda.json`, `respaldos/`) antes de `scripts/importacion_final.sh`.
 - **Publicar una versión:** `v_3/app/scripts/publicar_version.sh X.Y.Z "notas"` (sube versión,
@@ -449,6 +449,6 @@ los pondrá): `/etc/udev/rules.d/70-impresoras-caja.rules` con `TAG+="uaccess"` 
   iniciar sesión; lo copia una vez, ejecutable y con `metadata::trusted` (lo exige la extensión de
   iconos de Zorin y solo la sesión del usuario puede ponerlo). Marca en
   `~/.local/state/sistema-de-ventas/escritorio-listo`.
-- Pendiente: el botón de actualización con contraseña aún no se ha probado de verdad (será con la
-  0.1.2); subir las ramas de NexFluid; hablar con Chris.
+- **Probado (2026-12-03):** de la 0.1.1 a la 0.1.2 con el botón y la contraseña; todo bien.
+  Ramas de NexFluid subidas (al día con `main`). Pendiente: hablar con Chris.
 
