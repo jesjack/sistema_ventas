@@ -1,0 +1,9 @@
+[package]
+name = "camaras"
+version = "0.1.0"
+edition = "2024"
+description = "Cámaras de la caja V3 (fase 5): el embudo, único camino hacia el DVR."
+publish = false
+
+[dependencies]
+log = "0.4"
