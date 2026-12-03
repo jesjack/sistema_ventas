@@ -113,3 +113,31 @@ conexiones al DVR**: el tipo `Dvr` no se puede construir fuera del módulo del e
 - Se rehacen las cuatro partes del visor de la v2 (decidido): vivo, grabaciones, exportar clips e
   información del DVR.
 
+
+### Hecho el 2026-12-03 (probado con el DVR real, con el usuario presente)
+
+Pestaña **Cámaras** de la caja (por ahora solo Desarrollador; VER CÁMARAS sigue abriendo la v2).
+Mientras la vista está abierta la caja tiene **un solo embudo** y un candado `dvr.lock` en la
+carpeta compartida (otra caja no puede usar el DVR); al salir se suelta. Si al volver a entrar el
+embudo anterior sigue vivo (algo terminaba), se reutiliza (`EmbudoDebil`).
+
+- **Información del DVR** (`camaras/src/informe.rs`): como `dvr_info.py`, sin muestra de video ni
+  ping (irían fuera del embudo). Las respuestas de `configManager`/`storageDevice` traen `table.`
+  o `list.` delante de cada clave: se quitan.
+- **Grabaciones** (`grabaciones.rs`, `servidor.rs`; interfaz `grabaciones.tsx`, `reproductor.ts`,
+  `lineaDelDia.tsx`): calendario, línea del día con zoom (rueda) y arrastre, 4 canales con un reloj
+  común. Bloques de **30 s** en rejilla fija (`loadfile.cgi`, ≈ 1.6 s cada uno), reempaquetados a
+  MP4 con `ffmpeg -c copy`, en `~/.cache/sistema-de-ventas/grabaciones` (máx. 16) y servidos por un
+  HTTP propio en 127.0.0.1 con clave al azar y rangos. Atajos: Espacio, ←/→, [ ], F11, doble clic.
+- **Exportar** (`exportar.rs`, `exportar.tsx`): un MP4 por canal; trozos de 2 min, uno a la vez,
+  prioridad Exportar; une con `concat`; omite los huecos y avisa; comprueba la duración; nunca pisa
+  un archivo. Sigue aunque se salga de la vista. Carpeta: `~/Vídeos/Cámaras`.
+- **En vivo** (`vivo.rs`, `vivo.tsx`): RTSP con `retina` (contraseña solo en sus credenciales) y un
+  MP4 fragmentado escrito en Rust (un fragmento por cuadro), sin FFmpeg. 4 sesiones abiertas de
+  1.5 en 1.5 s; probado: las 4 a la misma hora que el reloj de la PC, sin retraso.
+- **Pantalla completa:** la de la ventana (Tauri). `requestFullscreen` de la vista web con video
+  CERRABA la app de golpe (WebKitGTK, Wayland).
+- **Trampas:** `pretty-hex` fijado a 0.4.1 (retina 0.4 no compila con 0.4.3); el `<video>` de un
+  flujo en vivo no informa `buffered` ni `playing` de forma fiable: se mira si avanza.
+- **Falta:** reversa; dar la vista al personal (hoy solo Desarrollador) y que VER CÁMARAS la abra
+  en vez de la v2; quitar la v2 cuando todo esto se use unos días.

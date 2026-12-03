@@ -456,3 +456,12 @@ los pondrá): `/etc/udev/rules.d/70-impresoras-caja.rules` con `TAG+="uaccess"` 
 - **Probado (2026-12-03):** de la 0.1.1 a la 0.1.2 con el botón y la contraseña; todo bien.
   Ramas de NexFluid subidas (al día con `main`). Pendiente: hablar con Chris.
 
+
+## 12. Fase 5: cámaras dentro de la caja (2026-12-03)
+
+Hechos y probados con el DVR real: **Información del DVR, Grabaciones, Exportar clips y En vivo**,
+en la pestaña Cámaras (solo Desarrollador por ahora; VER CÁMARAS sigue abriendo la v2). Detalle,
+decisiones y trampas en [`camaras_v3.md`](camaras_v3.md) §5. Crate `v_3/camaras` (embudo,
+transporte, informe, grabaciones, exportar, vivo, servidor local); en la caja
+`src-tauri/src/camaras_caja.rs`. El .deb ahora depende de `ffmpeg` y GStreamer (bad, libav).
+Pendiente: reversa, abrirla al personal y que VER CÁMARAS use la v3, y luego retirar la v2.
