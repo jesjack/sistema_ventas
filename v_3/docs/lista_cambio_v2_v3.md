@@ -1,5 +1,8 @@
 # Lo que falta para reemplazar la v2 por la v3 (2026-12-02)
 
+**HECHO el 2026-12-03 a las 15:07: la v3 es la caja oficial** (`cambio_v2_a_v3.sh`, ver
+`CONTEXTO_SESION.md` §11). Esta lista queda como registro.
+
 Borrador para revisar con el usuario. El plan del cambio está en `CONTEXTO_SESION.md` §8b: se cambia
 el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
 

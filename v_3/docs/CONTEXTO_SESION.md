@@ -424,9 +424,13 @@ los pondrá): `/etc/udev/rules.d/70-impresoras-caja.rules` con `TAG+="uaccess"` 
 
 ## 11. Instalada, actualizaciones y detalles (2026-12-03)
 
-- **La 0.1.2 está instalada en la PC de la caja** (Releases `caja-v0.1.1` y `caja-v0.1.2` en GitHub). La
-  base de `/var/lib/sistema-ventas/` es **de PRUEBA** (copia de la de desarrollo): borrarla
-  (`ventas.db`, `tienda.json`, `respaldos/`) antes de `scripts/importacion_final.sh`.
+- **CAMBIO HECHO (2026-12-03, 15:07): la v3 es la caja oficial.** `cambio_v2_a_v3.sh`: 261
+  ventas importadas (la última de la v2, 2026-11-28; no hubo ventas importantes después), permisos
+  conservados de la caja instalada, accesos directos de la v2 quitados (8, incluido `/etc/skel`) y
+  reglas udev viejas borradas. La base de prueba quedó en `v_3/app/datos/prueba-instalada-2026-12-03-1507/`.
+  **`/var/lib/sistema-ventas/ventas.db` tiene ventas REALES: nunca reimportar encima.** Si algo
+  falla: libreta. La v2 sigue instalada solo por el visor de cámaras.
+- **La 0.1.2 está instalada en la PC de la caja** (Releases `caja-v0.1.1` y `caja-v0.1.2` en GitHub).
 - **Publicar una versión:** `v_3/app/scripts/publicar_version.sh X.Y.Z "notas"` (sube versión,
   compila, revisa que el .deb no lleve datos, commit + etiqueta `caja-vX.Y.Z` + push + Release con
   `.deb` y `.sha256`). El `gh` de esta PC es viejo: no tiene `--verify-tag`.
