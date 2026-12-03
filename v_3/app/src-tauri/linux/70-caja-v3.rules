@@ -1,0 +1,9 @@
+# Caja v3: acceso al hardware para quien tenga la sesión frente a la PC (uaccess, sin grupos).
+# El 70 importa: va antes de la regla de systemd que aplica uaccess (73).
+# Escáner de códigos de barras (lectura directa, aunque otra app tenga el foco).
+SUBSYSTEM=="input", ATTRS{idVendor}=="0c2e", ATTRS{idProduct}=="0200", TAG+="uaccess"
+# Impresora de tickets (y el cajón, que se abre a través de ella).
+SUBSYSTEM=="usbmisc", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7584", TAG+="uaccess"
+# Etiquetadora NIIMBOT B1 (impresora y puerto serie).
+SUBSYSTEM=="usbmisc", ATTRS{idVendor}=="3513", ATTRS{idProduct}=="0002", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="3513", ATTRS{idProduct}=="0002", TAG+="uaccess"

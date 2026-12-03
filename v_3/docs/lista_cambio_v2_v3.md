@@ -24,10 +24,16 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
 2. **Hardware real por defecto en la instalación.** Hecho (2026-12-03, `hardware_real`): la versión
    instalada arranca con escáner directo, tickets y cajón, y NIIMBOT reales; en desarrollo, todo
    simulado. `CAJA_HARDWARE`, `CAJA_ETIQUETADORA` y `CAJA_ESCANER_DIRECTO` (1/0) mandan sobre eso.
-3. **Instalador (fase 6):** `.deb` con dependencias, reglas udev, carpeta compartida, `tienda.json` y
-   `.desktop`. Probarlo con la sesión de otro usuario, no solo la de jesjack.
-4. **Importación final** con la v2 cerrada. `reimportar_v2.sh` trabaja con las rutas de desarrollo y
-   DESCARTA las ventas de la v3: solo sirve antes del cambio, nunca después.
+3. **Instalador (fase 6):** `.deb` hecho (2026-12-03, `npm run tauri build` →
+   `src-tauri/target/release/bundle/deb/`): programa, acceso directo "Caja V3", reglas udev
+   (`/usr/lib/udev/rules.d/70-caja-v3.rules`) y `postinst` que crea `/var/lib/sistema-ventas`
+   abierta a todos (nunca borra datos). Sin base, la caja no toca el hardware. **Falta:** instalarlo
+   y probarlo con la sesión de otro usuario; luego quitar las reglas viejas de `/etc/udev/rules.d/`
+   (`70-escaner-caja.rules`, `70-impresoras-caja.rules`, duplicadas).
+4. **Importación final:** `scripts/importacion_final.sh` (2026-12-03), con la v2 y la v3 cerradas;
+   se niega si la base de producción ya existe. Ensayada en otra carpeta (`CAJA_ENSAYO=1`): 261
+   ventas, permisos, botones y códigos de caja conservados, y la versión instalable la abrió.
+   (`reimportar_v2.sh` es solo de desarrollo y descarta las ventas de la v3: nunca después del cambio.)
    SQLite crea la base con permiso 644 (ignora el umask abierto de la caja): después de importar,
    correr `preparar_carpeta_compartida.sh`, que la abre a todos; si no, solo quien importó escribe.
 5. **Respaldo automático de la base:** hecho (2026-12-03, `nucleo::respaldo`): uno por día en

@@ -162,13 +162,18 @@ fn revisar_permisos(_ruta: &Path) -> Result<(), String> {
 /// ¿Arranca el hardware real (impresora y cajón, NIIMBOT, escáner directo)? La variable `var` manda
 /// si vale "1" (real) o "0" (simulado); si no: real en la versión INSTALADA y simulado en desarrollo,
 /// para no estorbar a la v2 mientras sea la oficial en esta PC. Desarrollador lo cambia en marcha.
+/// SIN base no se toca el hardware (salvo que la variable lo pida): si la versión instalada se abre
+/// antes de la importación, no le quita el escáner a la v2 ni imprime.
 pub(crate) fn hardware_real(var: &str) -> bool {
     match std::env::var(var).as_deref() {
         Ok("1") => true,
         Ok("0") => false,
-        _ => !cfg!(debug_assertions),
+        _ => !cfg!(debug_assertions) && BASE_LISTA.load(std::sync::atomic::Ordering::Relaxed),
     }
 }
+
+/// Se abrió la base al arrancar (lo lee `hardware_real`).
+static BASE_LISTA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// ¿Es la base real de la v2? Mientras la v2 esté en producción, la v3 no la toca.
 fn es_base_de_la_v2(ruta: &Path) -> bool {
@@ -1084,6 +1089,7 @@ pub fn run() {
       if let Err(motivo) = &base {
         log::error!("{motivo}");
       }
+      BASE_LISTA.store(base.is_ok(), std::sync::atomic::Ordering::Relaxed);
       let sesion = match &mut base {
         Ok(b) => abrir_sesion(b).map_err(|e| log::error!("No se pudo abrir la sesión: {e}")).ok(),
         Err(_) => None,
