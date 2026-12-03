@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Caja V3",
+  "productName": "Sistema de ventas",
   "version": "0.1.0",
   "identifier": "local.sistemaventas.caja",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Caja V3",
+        "title": "Sistema de ventas",
         "width": 1200,
         "height": 760,
         "resizable": true,
