@@ -127,6 +127,8 @@ fn atender(conexion: TcpStream, carpeta: &std::path::Path, prefijo: &str) -> std
                 rango_pedido = Some(v.trim().to_string());
             }
         }
+        // Lo que va después de `?` no cuenta (la interfaz lo usa para forzar otra conexión).
+        let ruta = ruta.split('?').next().unwrap_or(ruta);
         let nombre = ruta.strip_prefix(prefijo).filter(|n| nombre_valido(n));
         if let Some(e) = nombre.filter(|_| metodo == "GET").and_then(vivo) {
             let _ = salida.set_write_timeout(Some(Duration::from_secs(10)));
@@ -181,6 +183,7 @@ mod pruebas {
         let s = Servidor::iniciar(carpeta.clone()).unwrap();
         let ruta = |n: &str| s.url(n).split_once(&format!(":{}", s.puerto)).unwrap().1.to_string();
         let todo = pedir(&ruta("a.mp4"), s.puerto, "");
+        assert!(pedir(&format!("{}?3", ruta("a.mp4")), s.puerto, "").ends_with("0123456789"));
         assert!(todo.starts_with("HTTP/1.1 200") && todo.ends_with("0123456789"), "{todo}");
         let parte = pedir(&ruta("a.mp4"), s.puerto, "Range: bytes=2-4\r\n");
         assert!(parte.starts_with("HTTP/1.1 206") && parte.contains("bytes 2-4/10") && parte.ends_with("234"), "{parte}");
