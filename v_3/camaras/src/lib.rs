@@ -3,5 +3,8 @@
 //! Todo acceso al DVR pasa por [`embudo::Embudo`]: es el único que tiene el transporte y decide
 //! cuándo y cuántas conexiones se abren. Los límites, con su origen, están en [`limites`].
 
+pub mod credenciales;
+pub mod dvr;
 pub mod embudo;
+pub mod http;
 pub mod limites;

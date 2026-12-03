@@ -7,3 +7,5 @@ publish = false
 
 [dependencies]
 log = "0.4"
+md-5 = "0.11.0"
+ureq = { version = "2", default-features = false }
