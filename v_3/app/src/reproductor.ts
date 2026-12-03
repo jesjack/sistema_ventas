@@ -211,7 +211,8 @@ export class Reproductor {
       }
       if (v.readyState < 2) {
         canales[canal] = { estado: 'cargando' }
-        faltan = true
+        // Un canal escondido (otro está agrandado) no detiene a los demás; al volver se corrige.
+        if (!v.closest('[hidden]')) faltan = true
         continue
       }
       canales[canal] = { estado: 'video' }

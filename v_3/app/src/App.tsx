@@ -1072,7 +1072,8 @@ export default function App() {
         } as CSSProperties
       }
     >
-      <main className="caja__cuerpo">
+      {/* En Cámaras, el video usa todo el ancho: sin la columna de botones. */}
+      <main className={vista === 'camaras' ? 'caja__cuerpo caja__cuerpo--camaras' : 'caja__cuerpo'}>
         <section className="caja__venta" aria-label="Caja">
           <NexSegmented
             aria-label="Pantalla"
