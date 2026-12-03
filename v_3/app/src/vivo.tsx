@@ -177,7 +177,7 @@ export function PanelVivo() {
       </div>
       <div className="grab__controles">
         <span className="caja__nota">
-          Doble clic agranda un canal · rueda acerca la imagen · mientras ves el vivo, las descargas y lo que se esté guardando esperan.
+          Doble clic agranda un canal · rueda acerca la imagen · F11 pantalla completa.
         </span>
         <NexButton density="compact" appearance="ghost" onClick={() => setCompleta((c) => !c)} iconStart={<IconoPantalla />} title="Pantalla completa (F11)">
           {completa ? 'Salir' : 'Pantalla completa'}

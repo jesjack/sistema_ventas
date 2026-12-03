@@ -934,6 +934,23 @@ fn sesion_desarrollador(estado: &tauri::State<'_, Compartido>) -> Result<Sesion,
     if es { Ok(sesion) } else { Err("Solo un desarrollador puede usar la administración.".into()) }
 }
 
+/// Grabaciones, exportar e información del DVR: solo los dueños ("abrir caja sin límite") y
+/// quien desarrolla. El vivo lo puede ver cualquiera con sesión (las empleadas).
+fn sesion_grabaciones(estado: &tauri::State<'_, Compartido>) -> Result<Sesion, String> {
+    use nucleo::caja::Permiso;
+    let sesion = estado.lock().map_err(|e| e.to_string())?.sesion.clone().ok_or("No hay sesión abierta.")?;
+    let permisos = con_base(estado, |b| b.permisos(sesion.usuario_id).map_err(|e| e.to_string()))?;
+    if permisos.contains(&Permiso::AbrirCajaSinLimite) || permisos.contains(&Permiso::Desarrollador) {
+        Ok(sesion)
+    } else {
+        Err("Las grabaciones solo las pueden ver los dueños.".into())
+    }
+}
+
+fn sesion_abierta(estado: &tauri::State<'_, Compartido>) -> Result<Sesion, String> {
+    estado.lock().map_err(|e| e.to_string())?.sesion.clone().ok_or_else(|| "No hay sesión abierta.".into())
+}
+
 #[derive(Serialize)]
 struct MatrizBotones {
     botones: Vec<nucleo::botones::BotonAdmin>,
@@ -1050,7 +1067,7 @@ struct AvanceInfoDvr {
 /// Toma el DVR solo mientras dura (candado en la carpeta compartida, credenciales en `dvr.env`).
 #[tauri::command]
 async fn info_dvr(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>) -> Result<Vec<camaras::informe::Seccion>, String> {
-    sesion_desarrollador(&estado)?;
+    sesion_grabaciones(&estado)?;
     CANCELAR_INFO_DVR.store(false, std::sync::atomic::Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let embudo = app.state::<camaras_caja::Camaras>().embudo(&carpeta_compartida())?;
@@ -1073,7 +1090,7 @@ fn cancelar_info_dvr() {
 /// Días del mes con grabación (para marcar el calendario).
 #[tauri::command]
 async fn camaras_dias(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>, anio: i32, mes: u32) -> Result<camaras::grabaciones::Mes, String> {
-    sesion_desarrollador(&estado)?;
+    sesion_grabaciones(&estado)?;
     tauri::async_runtime::spawn_blocking(move || camaras_caja::dias(&app.state::<camaras_caja::Camaras>(), &carpeta_compartida(), anio, mes))
         .await
         .map_err(|e| e.to_string())?
@@ -1082,7 +1099,7 @@ async fn camaras_dias(app: tauri::AppHandle, estado: tauri::State<'_, Compartido
 /// Los tramos con grabación de cada canal en un día (`AAAA-MM-DD`).
 #[tauri::command]
 async fn camaras_dia(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>, fecha: String) -> Result<Vec<camaras::grabaciones::Canal>, String> {
-    sesion_desarrollador(&estado)?;
+    sesion_grabaciones(&estado)?;
     tauri::async_runtime::spawn_blocking(move || camaras_caja::dia(&app.state::<camaras_caja::Camaras>(), &carpeta_compartida(), &fecha))
         .await
         .map_err(|e| e.to_string())?
@@ -1100,7 +1117,7 @@ async fn camaras_bloque(
     fin: String,
     urgente: bool,
 ) -> Result<camaras_caja::BloqueListo, String> {
-    sesion_desarrollador(&estado)?;
+    sesion_grabaciones(&estado)?;
     tauri::async_runtime::spawn_blocking(move || camaras_caja::bloque(&app.state::<camaras_caja::Camaras>(), &carpeta_compartida(), sesion, canal, &inicio, &fin, urgente))
         .await
         .map_err(|e| e.to_string())?
@@ -1114,7 +1131,7 @@ fn camaras_cancelar(camaras: tauri::State<'_, camaras_caja::Camaras>, sesion: u6
 /// Carpeta por omisión, espacio libre y lo que ocupa cada minuto (para estimar antes de exportar).
 #[tauri::command]
 fn exportar_previa(estado: tauri::State<'_, Compartido>, carpeta: Option<String>) -> Result<camaras_caja::Previa, String> {
-    sesion_desarrollador(&estado)?;
+    sesion_grabaciones(&estado)?;
     Ok(camaras_caja::previa(carpeta))
 }
 
@@ -1129,7 +1146,7 @@ fn exportar_clip(
     fin: String,
     carpeta: String,
 ) -> Result<(), String> {
-    sesion_desarrollador(&estado)?;
+    sesion_grabaciones(&estado)?;
     let ex = app.state::<Arc<camaras_caja::Exportador>>().inner().clone();
     let avisar = app.clone();
     camaras_caja::exportar(&app.state::<camaras_caja::Camaras>(), ex, &carpeta_compartida(), canales, &inicio, &fin, &carpeta, move |e| {
@@ -1138,18 +1155,22 @@ fn exportar_clip(
 }
 
 #[tauri::command]
-fn exportar_estado(ex: tauri::State<'_, Arc<camaras_caja::Exportador>>) -> Option<camaras_caja::Exportacion> {
+fn exportar_estado(estado: tauri::State<'_, Compartido>, ex: tauri::State<'_, Arc<camaras_caja::Exportador>>) -> Option<camaras_caja::Exportacion> {
+    sesion_grabaciones(&estado).ok()?;
     ex.estado()
 }
 
 #[tauri::command]
-fn exportar_cancelar(ex: tauri::State<'_, Arc<camaras_caja::Exportador>>) {
-    ex.cancelar();
+fn exportar_cancelar(estado: tauri::State<'_, Compartido>, ex: tauri::State<'_, Arc<camaras_caja::Exportador>>) {
+    if sesion_grabaciones(&estado).is_ok() {
+        ex.cancelar();
+    }
 }
 
 /// Abre en el gestor de archivos la carpeta de una exportación.
 #[tauri::command]
-fn abrir_carpeta(ruta: String) -> Result<(), String> {
+fn abrir_carpeta(estado: tauri::State<'_, Compartido>, ruta: String) -> Result<(), String> {
+    sesion_grabaciones(&estado)?;
     let p = PathBuf::from(&ruta);
     if !p.is_absolute() || !p.is_dir() {
         return Err("La carpeta no existe.".into());
@@ -1160,7 +1181,7 @@ fn abrir_carpeta(ruta: String) -> Result<(), String> {
 /// El vivo de un canal: su URL local (MP4 fragmentado). Espera su turno en el embudo.
 #[tauri::command]
 async fn vivo_abrir(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>, canal: u8) -> Result<String, String> {
-    sesion_desarrollador(&estado)?;
+    sesion_abierta(&estado)?;
     tauri::async_runtime::spawn_blocking(move || app.state::<camaras_caja::Camaras>().abrir_vivo(&carpeta_compartida(), canal))
         .await
         .map_err(|e| e.to_string())?

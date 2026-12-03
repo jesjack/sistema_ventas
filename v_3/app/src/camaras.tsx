@@ -14,25 +14,29 @@ type Avance = { hecho: number; total: number; paso: string }
 
 const ORIGEN: Record<Origen, string> = { Dvr: 'DVR', Medido: 'Medido', Calculado: 'Calculado', Inferido: 'Inferido', Ninguno: '' }
 
-export function PanelCamaras() {
-  const [parte, setParte] = useState<'vivo' | 'grabaciones' | 'info'>('grabaciones')
+/** `grabaciones`: si el usuario puede ver grabaciones, exportar y la información del DVR (los
+ * dueños); si no (las empleadas), solo el vivo. La caja lo comprueba también en cada comando. */
+export function PanelCamaras({ grabaciones }: { grabaciones: boolean }) {
+  const [parte, setParte] = useState<'vivo' | 'grabaciones' | 'info'>('vivo')
   // Al salir de la vista se suelta el DVR: otra caja (otro usuario) ya puede usarlo.
   useEffect(() => () => void invoke('camaras_soltar'), [])
   return (
     <section className="caja__camaras" aria-label="Cámaras">
-      <NexSegmented
-        density="compact"
-        value={parte}
-        onValueChange={(v) => setParte(v as typeof parte)}
-        options={[
-          { value: 'vivo', label: 'En vivo' },
-          { value: 'grabaciones', label: 'Grabaciones' },
-          { value: 'info', label: 'Información del DVR' },
-        ]}
-      />
-      {parte === 'vivo' && <PanelVivo />}
-      {parte === 'grabaciones' && <PanelGrabaciones />}
-      {parte === 'info' && <InfoDvr />}
+      {grabaciones && (
+        <NexSegmented
+          density="compact"
+          value={parte}
+          onValueChange={(v) => setParte(v as typeof parte)}
+          options={[
+            { value: 'vivo', label: 'En vivo' },
+            { value: 'grabaciones', label: 'Grabaciones' },
+            { value: 'info', label: 'Información del DVR' },
+          ]}
+        />
+      )}
+      {(parte === 'vivo' || !grabaciones) && <PanelVivo />}
+      {grabaciones && parte === 'grabaciones' && <PanelGrabaciones />}
+      {grabaciones && parte === 'info' && <InfoDvr />}
     </section>
   )
 }

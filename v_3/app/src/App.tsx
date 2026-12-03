@@ -777,16 +777,15 @@ export default function App() {
       case 'imprimir_varios_codigos':
         return () => setVerImprimir(true)
       case 'ver_camaras':
-        // Hasta la fase 5, el visor de la v2 (tarda unos segundos en mostrar su ventana).
-        return () => {
-          setAviso({ tono: 'neutral', texto: 'Abriendo cámaras… (si ya estaban abiertas, busca su ventana).' })
-          invoke('ver_camaras').catch((e) => setAviso({ tono: 'danger', texto: String(e) }))
-        }
+        // Las cámaras de la v3 (fase 5): el vivo para todos; grabaciones, solo los dueños.
+        return () => setVista('camaras')
       default:
         return `Acción desconocida en esta versión: ${nombre}.`
     }
   }
   const esDesarrollador = estadoCaja?.permisos.includes('desarrollador') ?? false
+  /** Dueños ("abrir caja sin límite") y desarrollo: grabaciones, exportar e información del DVR. */
+  const veGrabaciones = esDesarrollador || (estadoCaja?.permisos.includes('abrir_caja_sin_limite') ?? false)
 
   // Cada acción de botón; las que abren un modal lo hacen desde su botón (NexMorph: la superficie
   // crece desde él). Si el usuario no tiene ese botón, el modal aparece igual, sin origen.
@@ -1083,11 +1082,11 @@ export default function App() {
             options={[
               { value: 'carrito', label: 'Carrito' },
               { value: 'ventas', label: 'Ver ventas' },
+              { value: 'camaras', label: 'Cámaras' },
               ...(esDesarrollador
                 ? [
                     { value: 'botones', label: 'Botones' },
                     { value: 'permisos', label: 'Permisos' },
-                    { value: 'camaras', label: 'Cámaras' },
                     { value: 'desarrollador', label: 'Desarrollador' },
                   ]
                 : []),
@@ -1266,7 +1265,7 @@ export default function App() {
 
           {vista === 'permisos' && esDesarrollador && <PanelPermisos alCambiar={leerEstadoCaja} />}
 
-          {vista === 'camaras' && esDesarrollador && <PanelCamaras />}
+          {vista === 'camaras' && estadoCaja && <PanelCamaras grabaciones={veGrabaciones} />}
 
           {vista === 'desarrollador' && esDesarrollador && (
             <section className="caja__medicion" aria-label="Desarrollador">
