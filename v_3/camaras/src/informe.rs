@@ -146,8 +146,15 @@ pub fn recolectar(embudo: &Embudo<Dvr>, cancelar: &AtomicBool, mut avance: impl 
     Ok(crudo)
 }
 
+/// Las respuestas de `configManager` y `storageDevice` traen `table.` o `list.` delante de cada
+/// clave (`table.Network.eth0.IPAddress=…`); las de `magicBox` no. Se quita, como la v2.
 fn mapa(crudo: &Crudo, clave: &str) -> Option<HashMap<String, String>> {
-    crudo.textos.get(clave)?.as_ref().map(|t| pares(t).into_iter().collect())
+    crudo.textos.get(clave)?.as_ref().map(|t| {
+        pares(t)
+            .into_iter()
+            .map(|(k, v)| (k.strip_prefix("table.").or_else(|| k.strip_prefix("list.")).map(str::to_string).unwrap_or(k), v))
+            .collect()
+    })
 }
 
 fn primero(m: &Option<HashMap<String, String>>, clave: &str) -> String {
@@ -419,11 +426,13 @@ mod pruebas {
         c.textos.insert("software", Some("version=3.218.0000002.5,build:01/03/2019\r\n".into()));
         c.textos.insert("time", Some("result=2026-12-03 12:00:01\r\n".into()));
         c.reloj = Some((t("2026-12-03 12:00:00"), t("2026-12-03 12:00:00")));
+        // Como responde el DVR: `list.` en el almacenamiento y `table.` en la configuración.
         c.textos.insert(
             "storage",
-            Some("info[0].Name=/dev/sda\r\ninfo[0].State=Success\r\ninfo[0].Detail[0].Path=/dev/sda0\r\ninfo[0].Detail[0].TotalBytes=1000\r\ninfo[0].Detail[0].UsedBytes=1000\r\ninfo[0].Detail[0].IsError=false\r\n".into()),
+            Some("list.info[0].Name=/dev/sda\r\nlist.info[0].State=Success\r\nlist.info[0].Detail[0].Path=/dev/sda0\r\nlist.info[0].Detail[0].TotalBytes=1000\r\nlist.info[0].Detail[0].UsedBytes=1000\r\nlist.info[0].Detail[0].IsError=false\r\n".into()),
         );
-        c.textos.insert("titles", Some("ChannelTitle[0].Name=Mostrador\r\n".into()));
+        c.textos.insert("titles", Some("table.ChannelTitle[0].Name=Mostrador\r\n".into()));
+        c.textos.insert("ntp", Some("table.NTP.Enable=true\r\ntable.NTP.Address=pool.ntp.org\r\n".into()));
         for canal in CANALES {
             c.antiguas.insert(canal, Some(vec![clip(canal, "2026-11-01 00:00:00", "2026-11-01 01:00:00", 3600)]));
             let fin = if canal == 4 { "2026-12-03 08:00:00" } else { "2026-12-03 11:59:30" };
@@ -442,6 +451,7 @@ mod pruebas {
         assert_eq!(valor("Canal 4", "Grabando ahora").unwrap(), "no");
         assert_eq!(valor("Canal 1", "Cobertura de hoy").unwrap(), "99.91 % (1 hueco de más de 2 s)");
         assert_eq!(valor("Red", "Dirección IP").unwrap(), NO_DISPONIBLE);
+        assert_eq!(valor("Red", "Sincronización NTP").unwrap(), "activada, servidor pool.ntp.org");
     }
 
     #[test]
