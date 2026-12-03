@@ -11,6 +11,8 @@ interface UsuarioPermisos {
   /** null: usuario de esta PC que todavía no abre la caja (se registra al darle un permiso). */
   id: number | null
   nombre: string
+  /** DEFAULT: lo que recibe un usuario nuevo la primera vez que abre la caja. */
+  plantilla: boolean
   /** false: viene del historial (otra PC o ya no está). */
   de_este_equipo: boolean
   permisos: string[]
@@ -30,7 +32,7 @@ export function PanelPermisos(props: { alCambiar: () => void }) {
 
   const refHoja = useRef<HTMLDivElement>(null)
   const marco = useMarcoHoja(refHoja, [usuarios.length > 0])
-  const nombres = usuarios.map((u) => (u.de_este_equipo ? u.nombre : `${u.nombre} (inactivo)`))
+  const nombres = usuarios.map((u) => (u.plantilla ? 'DEFAULT' : u.de_este_equipo ? u.nombre : `${u.nombre} (inactivo)`))
   const medir = (texto: string, encabezado = false) => (refHoja.current ? medidorDeTexto(refHoja.current)(texto, encabezado) : texto.length * 8)
   const anchoNombre = Math.ceil(Math.min(240, Math.max(90, ...nombres.map((n) => medir(n) + 24))))
   const anchos = PERMISOS.map((p) => Math.ceil(medir(p.texto, true) + 28))
@@ -106,6 +108,10 @@ export function PanelPermisos(props: { alCambiar: () => void }) {
         />
       </div>
       <span className="caja__nota">Clic en una casilla (o Espacio) la cambia. Sin ningún permiso, abrir el cajón pide código.</span>
+      <span className="caja__nota">
+        <strong>DEFAULT</strong> es la plantilla: los permisos que recibe un usuario nuevo de la PC la primera vez que abre la caja
+        (nunca "Desarrollador").
+      </span>
       {PERMISOS.map((p) => (
         <span key={p.clave} className="caja__nota">
           <strong>{p.texto}:</strong> {p.nota}

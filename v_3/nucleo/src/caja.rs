@@ -117,6 +117,8 @@ pub struct UsuarioPermisos {
     /// `None`: usuario de este equipo que todavía no abre la caja (se registra al darle un permiso).
     pub id: Option<i64>,
     pub nombre: String,
+    /// La plantilla (DEFAULT): lo que recibe un usuario nuevo.
+    pub plantilla: bool,
     pub de_este_equipo: bool,
     pub permisos: Vec<&'static str>,
 }
@@ -134,6 +136,8 @@ pub enum ErrorCaja {
     SoloDesarrollador,
     #[error("No puedes quitarte a ti mismo el permiso de desarrollador: pídeselo a otro desarrollador.")]
     PropioDesarrollador,
+    #[error("DEFAULT no puede llevar \"Desarrollador\": todo usuario nuevo de la PC administraría la caja.")]
+    PlantillaDesarrollador,
     /// No queda ningún código disponible (nunca hubo, o todos se usaron o retiraron).
     #[error("No hay códigos de caja disponibles. Pide a quien tenga permiso para abrir la caja sin límite que la abra o agregue códigos.")]
     SinCodigo,
@@ -236,6 +240,19 @@ impl Base {
     /// otra PC es otro usuario y no debe recibir el permiso.
     pub fn usuarios_permisos(&self, equipo: &[String], datos: &crate::sesiones::DatosUsuario) -> Result<Vec<UsuarioPermisos>, ErrorBase> {
         let mut usuarios: Vec<UsuarioPermisos> = Vec::new();
+        // Primero la plantilla (DEFAULT): lo que recibe un usuario nuevo la primera vez que abre la caja.
+        let plantilla: Option<i64> = self
+            .con
+            .query_row(
+                "SELECT id FROM usuarios_sistema WHERE nombre_usuario = ?1 ORDER BY id LIMIT 1",
+                params![crate::sesiones::USUARIO_PLANTILLA],
+                |f| f.get(0),
+            )
+            .optional()?;
+        if let Some(id) = plantilla {
+            let permisos = self.permisos(id)?.iter().map(|p| p.clave()).collect();
+            usuarios.push(UsuarioPermisos { id: Some(id), nombre: crate::sesiones::USUARIO_PLANTILLA.into(), plantilla: true, de_este_equipo: false, permisos });
+        }
         for nombre in equipo {
             let id: Option<i64> = self
                 .con
@@ -247,7 +264,7 @@ impl Base {
                 )
                 .optional()?;
             let permisos = id.map(|id| self.permisos(id)).transpose()?.unwrap_or_default();
-            usuarios.push(UsuarioPermisos { id, nombre: nombre.clone(), de_este_equipo: true, permisos: permisos.iter().map(|p| p.clave()).collect() });
+            usuarios.push(UsuarioPermisos { id, nombre: nombre.clone(), plantilla: false, de_este_equipo: true, permisos: permisos.iter().map(|p| p.clave()).collect() });
         }
         let mut consulta = self.con.prepare(
             "SELECT id, nombre_usuario FROM usuarios_sistema WHERE id IN (SELECT usuario_id FROM permisos_usuario) ORDER BY nombre_usuario, id",
@@ -256,7 +273,7 @@ impl Base {
         for (id, nombre) in con_permisos {
             if !usuarios.iter().any(|u| u.id == Some(id)) {
                 let permisos = self.permisos(id)?.iter().map(|p| p.clave()).collect();
-                usuarios.push(UsuarioPermisos { id: Some(id), nombre, de_este_equipo: false, permisos });
+                usuarios.push(UsuarioPermisos { id: Some(id), nombre, plantilla: false, de_este_equipo: false, permisos });
             }
         }
         Ok(usuarios)
@@ -270,6 +287,16 @@ impl Base {
         }
         if !dar && quien == usuario_id && permiso == Permiso::Desarrollador {
             return Err(ErrorCaja::PropioDesarrollador);
+        }
+        if dar && permiso == Permiso::Desarrollador {
+            let es_plantilla: bool = self.con.query_row(
+                "SELECT EXISTS(SELECT 1 FROM usuarios_sistema WHERE id = ?1 AND nombre_usuario = ?2)",
+                params![usuario_id, crate::sesiones::USUARIO_PLANTILLA],
+                |f| f.get(0),
+            )?;
+            if es_plantilla {
+                return Err(ErrorCaja::PlantillaDesarrollador);
+            }
         }
         if dar { self.otorgar_permiso(usuario_id, permiso)? } else { self.quitar_permiso(usuario_id, permiso)? }
         Ok(())
@@ -515,17 +542,38 @@ mod pruebas {
     }
 
     #[test]
+    fn un_usuario_nuevo_recibe_los_permisos_de_la_plantilla_menos_desarrollador() {
+        let (mut base, _, _, otro) = base_con_usuarios();
+        base.otorgar_permiso(otro, Permiso::Desarrollador).unwrap();
+        let plantilla: i64 = base.con.query_row("SELECT id FROM usuarios_sistema WHERE nombre_usuario = '__default__'", [], |f| f.get(0)).unwrap();
+        base.cambiar_permiso(otro, plantilla, Permiso::Empleada, true).unwrap();
+        assert!(matches!(base.cambiar_permiso(otro, plantilla, Permiso::Desarrollador, true), Err(ErrorCaja::PlantillaDesarrollador)));
+        // Aunque alguien lo pusiera a mano en la base, no se copia.
+        base.otorgar_permiso(plantilla, Permiso::Desarrollador).unwrap();
+        let datos = |n: &str| crate::sesiones::DatosUsuario { nombre_usuario: n.into(), ..crate::sesiones::DatosUsuario::del_sistema() };
+        let (nueva, es_nueva) = base.asegurar_usuario(&datos("nueva")).unwrap();
+        assert!(es_nueva);
+        assert_eq!(base.permisos(nueva).unwrap(), vec![Permiso::Empleada]);
+        // Un usuario que ya existía no recibe nada al volver a entrar.
+        base.quitar_permiso(nueva, Permiso::Empleada).unwrap();
+        base.asegurar_usuario(&datos("nueva")).unwrap();
+        assert!(base.permisos(nueva).unwrap().is_empty());
+        let lista = base.usuarios_permisos(&[], &datos("x")).unwrap();
+        assert!(lista[0].plantilla && lista[0].id == Some(plantilla));
+    }
+
+    #[test]
     fn un_homonimo_de_otra_pc_no_es_el_usuario_de_este_equipo() {
         let (mut base, ajena, empleada, _) = base_con_usuarios(); // sin nombre_equipo: de otra PC
         let datos = crate::sesiones::DatosUsuario::del_sistema();
         let equipo = vec!["nancy".to_string()];
-        let lista = base.usuarios_permisos(&equipo, &datos).unwrap();
+        let lista: Vec<_> = base.usuarios_permisos(&equipo, &datos).unwrap().into_iter().filter(|u| !u.plantilla).collect();
         assert_eq!((lista[0].id, lista[0].de_este_equipo, lista[0].permisos.len()), (None, true, 0));
         let historial: Vec<_> = lista[1..].iter().map(|u| u.id).collect();
         assert_eq!(historial, vec![Some(empleada), Some(ajena)]);
         let (propia, _) = base.usuario_de_este_equipo("nancy").unwrap();
         assert_ne!(propia, ajena);
-        assert_eq!(base.usuarios_permisos(&equipo, &datos).unwrap()[0].id, Some(propia));
+        assert_eq!(base.usuarios_permisos(&equipo, &datos).unwrap()[1].id, Some(propia));
     }
 
     #[test]

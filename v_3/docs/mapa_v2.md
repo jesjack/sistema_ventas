@@ -327,7 +327,12 @@ soffice si UNO no arranca en 30 s). La lista completa de 68 pines está en ese a
     versión mínima (producción usa 25.2). Crea la carpeta de datos compartida con su grupo o
     permisos y pone el acceso directo.
   - Actualizar: `uv tool upgrade`. Las migraciones de la base corren al arrancar.
-- **D19. Permisos de los datos compartidos — DECIDIDO (2026-10-03): un grupo del sistema**, que es
+- **D19. Permisos de los datos compartidos — CAMBIADO (2026-12-03): SIN GRUPO.** El usuario borró
+  `tpv_yaeli`: la app no debe depender de que exista un grupo (portabilidad) y todo usuario nuevo
+  debe poder usar la caja sin configurar nada. La carpeta (`/var/lib/sistema-ventas`) queda abierta
+  a todos; lo que cada quien puede hacer lo deciden los permisos de la caja (plantilla DEFAULT).
+  Lo de abajo es la decisión original.
+- **D19 (original, 2026-10-03): un grupo del sistema**, que es
   la convención para datos compartidos entre varios usuarios. El usuario pidió "lo más usual".
   - Linux: la carpeta de datos (`ventas.db`, el log, el turno) pertenece a un grupo, con el bit
     setgid y sin permisos para "otros". Se reutiliza el grupo `tpv_yaeli` que ya existe (hoy:

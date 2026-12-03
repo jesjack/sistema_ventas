@@ -15,10 +15,12 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
 
 ## Bloquea el cambio
 
-1. **Una sola base para todos los usuarios de la PC.** Instalada, la v3 usa `app_data_dir()`
-   (`lib.rs`, `ruta_base`), que es la carpeta personal de cada usuario de Linux: cada quien tendría
-   SUS ventas, su catálogo y su turno. Hace falta una carpeta compartida (grupo `tpv_yaeli`, D19),
-   también para `tienda.json`, y probar con dos usuarios que ambos escriben (la base y su `-journal`).
+1. **Una sola base para todos los usuarios de la PC.** Hecho en código (2026-12-03): instalada, la
+   caja usa `/var/lib/sistema-ventas/` (`ruta_base`), **abierta a todos y sin grupo** (el usuario
+   borró `tpv_yaeli` el 2026-12-03: la app no debe depender de un grupo). `umask 000` y aviso si no
+   puede escribir. La prepara `scripts/preparar_carpeta_compartida.sh` (sudo). Un usuario nuevo
+   recibe los permisos de la fila DEFAULT (nunca "Desarrollador"). **Falta:** probarlo con la
+   sesión de otro usuario, con la versión instalada.
 2. **Hardware real por defecto en la instalación.** Escáner, tickets y cajón, y NIIMBOT arrancan
    simulados o apagados en cada inicio; el interruptor de Desarrollador no se guarda.
 3. **Instalador (fase 6):** `.deb` con dependencias, reglas udev, carpeta compartida, `tienda.json` y

@@ -4,10 +4,8 @@
 //! cobro, ventas, catálogo) viven en el núcleo y están probadas contra la v2.
 //!
 //! **Base de datos:** la v3 tiene su PROPIA base, con su esquema (`nucleo::esquema`); los datos de
-//! la v2 se importan con `cargo run --bin importar_v2` (en `v_3/nucleo`). Ruta (D9, sin rutas
-//! fijas): `CAJA_DB` si está definida; si no, `ventas.db` en la carpeta de datos de la app que da el
-//! sistema (`~/.local/share/local.sistemaventas.caja/` en Linux); solo en desarrollo, si esa no
-//! existe, `datos/ventas_v3.db` del prototipo. **Nunca abre una base de la v2:** ni la ruta real
+//! la v2 se importan con `cargo run --bin importar_v2` (en `v_3/nucleo`). Ruta: ver `ruta_base`
+//! (una sola carpeta para todos los usuarios de la PC). **Nunca abre una base de la v2:** ni la ruta real
 //! (`v_2/share/ventas.db`) ni ninguna otra con su esquema (el núcleo se niega a migrarla).
 
 mod escaner;
@@ -111,19 +109,54 @@ fn registrar_fallo(estado: &tauri::State<'_, Compartido>, sesion_id: i64, detall
     let _ = con_base(estado, |b| b.registrar_evento("FALLO AL ABRIR CAJA", Some(detalle), &Momento::ahora(), Some(sesion_id)).map_err(|e| e.to_string()));
 }
 
-/// La ruta de la base, sin rutas fijas (D9).
-fn ruta_base(app: &tauri::AppHandle) -> PathBuf {
+/// La carpeta de datos COMPARTIDA por todos los usuarios de la PC: base, `tienda.json` y lo que
+/// escriba la caja. Es la estándar del sistema para datos de varios usuarios (D9): en Linux
+/// `/var/lib/sistema-ventas`, abierta a todos los usuarios y SIN GRUPO (decidido 2026-12-03, en
+/// lugar del grupo de D19: así funciona en cualquier PC y con cualquier usuario nuevo sin configurar
+/// nada). La prepara `scripts/preparar_carpeta_compartida.sh` o el instalador. NO la carpeta
+/// personal de cada usuario (`app_data_dir`): ahí cada quien tendría sus propias ventas y turno.
+fn carpeta_compartida() -> PathBuf {
+    #[cfg(unix)]
+    return PathBuf::from("/var/lib/sistema-ventas");
+    #[cfg(windows)]
+    return PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| "C:\\ProgramData".into())).join("SistemaVentas");
+}
+
+/// La ruta de la base: `CAJA_DB` si está definida; en desarrollo, la del prototipo (`datos/`, nunca
+/// la de producción); instalada, `ventas.db` en la carpeta compartida.
+fn ruta_base() -> PathBuf {
     if let Some(ruta) = std::env::var_os("CAJA_DB") {
         return PathBuf::from(ruta);
     }
-    let datos = app.path().app_data_dir().map(|d| d.join("ventas.db"));
-    if let Ok(ruta) = &datos {
-        if ruta.exists() || !cfg!(debug_assertions) {
-            return ruta.clone();
-        }
+    if cfg!(debug_assertions) {
+        return PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../datos/ventas_v3.db"));
     }
-    // Solo en desarrollo: la base del prototipo, importada de una copia de la v2 (ver scripts/).
-    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../datos/ventas_v3.db"))
+    carpeta_compartida().join("ventas.db")
+}
+
+/// ¿Puede este usuario escribir en la base y en su carpeta? Si no, la carpeta perdió sus permisos
+/// (p. ej. se copió la base a mano): se dice cómo arreglarlo en vez de un error de SQLite.
+#[cfg(unix)]
+fn revisar_permisos(ruta: &Path) -> Result<(), String> {
+    use std::os::unix::ffi::OsStrExt;
+    let puede = |p: &Path| {
+        let Ok(c) = std::ffi::CString::new(p.as_os_str().as_bytes()) else { return false };
+        // SAFETY: cadena C válida mientras dura la llamada.
+        unsafe { libc::access(c.as_ptr(), libc::R_OK | libc::W_OK) == 0 }
+    };
+    let carpeta = ruta.parent().unwrap_or(Path::new("."));
+    if puede(carpeta) && puede(ruta) {
+        return Ok(());
+    }
+    Err(format!(
+        "Este usuario no puede escribir en {}. Hay que abrirla a todos los usuarios: \
+         `sudo scripts/preparar_carpeta_compartida.sh` (o volver a instalar).",
+        carpeta.display()
+    ))
+}
+#[cfg(not(unix))]
+fn revisar_permisos(_ruta: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// ¿Es la base real de la v2? Mientras la v2 esté en producción, la v3 no la toca.
@@ -138,12 +171,13 @@ fn abrir(ruta: &Path) -> Result<Base, String> {
     }
     if !ruta.exists() {
         return Err(format!(
-            "No hay base de la v3 en {}. Créala importando una copia de la v2: \
+            "No hay base de la v3 en {}. Instalada: falta importar la v2 a la carpeta compartida. En desarrollo: créala importando una copia de la v2: \
              scripts/copiar_base_real.py (en la caja) o scripts/crear_base_demo.py (fuera), y luego \
              `cargo run --bin importar_v2 -- datos/ventas_copia.db datos/ventas_v3.db` en v_3/nucleo.",
             ruta.display()
         ));
     }
+    revisar_permisos(ruta)?;
     let base = Base::abrir_v3(ruta).map_err(|e| format!("No se pudo abrir {}: {e}", ruta.display()))?;
     base.verificar_esquema().map_err(|e| format!("{}: {e}", ruta.display()))?;
     Ok(base)
@@ -1006,9 +1040,16 @@ fn escaner_directo(escaner: tauri::State<'_, Arc<escaner::Escaner>>, activar: bo
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  // Todo lo que cree la caja (el diario de SQLite, el ticket simulado, niimbot.log…) queda escribible
+  // por todos: en la carpeta compartida lo crea un usuario y lo sobrescribe otro.
+  #[cfg(unix)]
+  // SAFETY: solo cambia la máscara de permisos del proceso.
+  unsafe {
+    libc::umask(0o000);
+  }
   let app = tauri::Builder::default()
     .setup(|app| {
-      let ruta = ruta_base(app.handle());
+      let ruta = ruta_base();
       let mut base = abrir(&ruta);
       if let Err(motivo) = &base {
         log::error!("{motivo}");
