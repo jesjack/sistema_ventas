@@ -61,6 +61,10 @@ impl Dvr {
     pub fn consulta(&self, ruta: &str) -> Result<String, String> {
         http::get_texto(&self.credenciales, ruta)
     }
+
+    pub(crate) fn credenciales(&self) -> &Credenciales {
+        &self.credenciales
+    }
 }
 
 /// ¿Está abierto algo de la v2 que habla con el DVR (el visor, su servicio de descargas o el

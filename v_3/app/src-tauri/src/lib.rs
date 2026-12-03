@@ -9,6 +9,7 @@
 //! (`v_2/share/ventas.db`) ni ninguna otra con su esquema (el núcleo se niega a migrarla).
 
 mod actualizador;
+mod camaras_caja;
 mod escaner;
 #[cfg(unix)]
 mod escritorio;
@@ -1052,7 +1053,7 @@ async fn info_dvr(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>) -
     sesion_desarrollador(&estado)?;
     CANCELAR_INFO_DVR.store(false, std::sync::atomic::Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
-        let embudo = camaras::dvr::abrir(&carpeta_compartida())?;
+        let embudo = app.state::<camaras_caja::Camaras>().embudo(&carpeta_compartida())?;
         let total = camaras::informe::pasos();
         let crudo = camaras::informe::recolectar(&embudo, &CANCELAR_INFO_DVR, |hecho, paso| {
             let _ = app.emit("info-dvr-avance", AvanceInfoDvr { hecho, total, paso: paso.to_string() });
@@ -1067,6 +1068,53 @@ async fn info_dvr(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>) -
 #[tauri::command]
 fn cancelar_info_dvr() {
     CANCELAR_INFO_DVR.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Días del mes con grabación (para marcar el calendario).
+#[tauri::command]
+async fn camaras_dias(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>, anio: i32, mes: u32) -> Result<camaras::grabaciones::Mes, String> {
+    sesion_desarrollador(&estado)?;
+    tauri::async_runtime::spawn_blocking(move || camaras_caja::dias(&app.state::<camaras_caja::Camaras>(), &carpeta_compartida(), anio, mes))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Los tramos con grabación de cada canal en un día (`AAAA-MM-DD`).
+#[tauri::command]
+async fn camaras_dia(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>, fecha: String) -> Result<Vec<camaras::grabaciones::Canal>, String> {
+    sesion_desarrollador(&estado)?;
+    tauri::async_runtime::spawn_blocking(move || camaras_caja::dia(&app.state::<camaras_caja::Camaras>(), &carpeta_compartida(), &fecha))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Un bloque de grabación listo para el `<video>` (`urgente`: alguien lo espera ya; si no, es
+/// el siguiente, por adelantado). `sesion` agrupa lo pedido desde un salto, para cancelarlo junto.
+#[tauri::command]
+async fn camaras_bloque(
+    app: tauri::AppHandle,
+    estado: tauri::State<'_, Compartido>,
+    sesion: u64,
+    canal: u8,
+    inicio: String,
+    fin: String,
+    urgente: bool,
+) -> Result<camaras_caja::BloqueListo, String> {
+    sesion_desarrollador(&estado)?;
+    tauri::async_runtime::spawn_blocking(move || camaras_caja::bloque(&app.state::<camaras_caja::Camaras>(), &carpeta_compartida(), sesion, canal, &inicio, &fin, urgente))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn camaras_cancelar(camaras: tauri::State<'_, camaras_caja::Camaras>, sesion: u64) {
+    camaras.cancelar(sesion);
+}
+
+/// Al salir de la vista de cámaras: suelta el DVR (otra caja ya puede usarlo).
+#[tauri::command]
+fn camaras_soltar(camaras: tauri::State<'_, camaras_caja::Camaras>) {
+    camaras.soltar();
 }
 
 // ---- VER CÁMARAS: mientras llega la fase 5, el visor de la v2 ----------------------------------
@@ -1182,6 +1230,7 @@ pub fn run() {
       let lector = Arc::new(escaner::Escaner::default());
       escaner::iniciar(app.handle().clone(), lector.clone());
       app.manage(lector);
+      app.manage(camaras_caja::Camaras::default());
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()
@@ -1191,7 +1240,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

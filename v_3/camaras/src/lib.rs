@@ -6,6 +6,8 @@
 pub mod credenciales;
 pub mod dvr;
 pub mod embudo;
+pub mod grabaciones;
 pub mod http;
 pub mod informe;
 pub mod limites;
+pub mod servidor;

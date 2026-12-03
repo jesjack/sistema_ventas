@@ -43,6 +43,7 @@
     "linux": {
       "deb": {
         "section": "misc",
+        "depends": ["ffmpeg", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"],
         "files": {
           "/usr/lib/udev/rules.d/70-caja-v3.rules": "linux/70-caja-v3.rules",
           "/etc/xdg/autostart/sistema-de-ventas-escritorio.desktop": "linux/sistema-de-ventas-escritorio.desktop"
