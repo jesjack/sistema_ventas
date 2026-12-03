@@ -1033,6 +1033,42 @@ fn reiniciar_caja(app: tauri::AppHandle) {
     app.restart();
 }
 
+// ---- Cámaras (fase 5, crate `camaras`) ---------------------------------------------------------
+
+/// Cancela la "Información del DVR" en curso.
+static CANCELAR_INFO_DVR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[derive(Serialize, Clone)]
+struct AvanceInfoDvr {
+    hecho: usize,
+    total: usize,
+    paso: String,
+}
+
+/// "Información del DVR": consultas una por una por el embudo, con avance (`info-dvr-avance`).
+/// Toma el DVR solo mientras dura (candado en la carpeta compartida, credenciales en `dvr.env`).
+#[tauri::command]
+async fn info_dvr(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>) -> Result<Vec<camaras::informe::Seccion>, String> {
+    sesion_desarrollador(&estado)?;
+    CANCELAR_INFO_DVR.store(false, std::sync::atomic::Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let embudo = camaras::dvr::abrir(&carpeta_compartida())?;
+        let total = camaras::informe::pasos();
+        let crudo = camaras::informe::recolectar(&embudo, &CANCELAR_INFO_DVR, |hecho, paso| {
+            let _ = app.emit("info-dvr-avance", AvanceInfoDvr { hecho, total, paso: paso.to_string() });
+        })
+        .map_err(|e| e.to_string())?;
+        Ok(camaras::informe::armar(&crudo, chrono::Local::now().naive_local()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn cancelar_info_dvr() {
+    CANCELAR_INFO_DVR.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 // ---- VER CÁMARAS: mientras llega la fase 5, el visor de la v2 ----------------------------------
 
 /// La carpeta `v_2`: `CAJA_V2`, o `carpeta_v2` en `tienda.json`, o `~/sistema_ventas/v_2`.
@@ -1155,7 +1191,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {
