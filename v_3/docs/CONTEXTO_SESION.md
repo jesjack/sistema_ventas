@@ -231,7 +231,7 @@ La app abre `datos/ventas_v3.db` en desarrollo (ver `app/README.md`).
 
 **Turno y permisos (`nucleo/src/caja.rs`):** `tomar_turno` / `turno_vigente` (D8); permisos por
 usuario `desarrollador`, `abrir_caja_sin_limite`, `empleada` (D21); `como_abrir` → `Permiso`,
-`VentanaDiaria` (empleada, una vez al día antes de la primera venta) o `Codigo` (también sin
+`VentanaDiaria` (empleada, una vez al día antes de la primera venta, y otra vez tras cada corte antes de la siguiente venta; desde 2026-12-03) o `Codigo` (también sin
 permisos, D23); `registrar_apertura` deja el evento "APERTURA DE CAJA" y su fila en
 `aperturas_caja` (llamarla SOLO cuando el cajón ya se abrió, como la v2); código de un solo uso
 como SHA-256 con sal (`poner_codigo` solo con "sin límite"; `usar_codigo` lo bloquea).

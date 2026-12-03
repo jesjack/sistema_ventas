@@ -30,7 +30,8 @@ pub enum Permiso {
     Desarrollador,
     /// "Abrir caja" siempre, sin código; pone el código de autorización.
     AbrirCajaSinLimite,
-    /// "Abrir caja" una vez al día, antes de la primera venta.
+    /// "Abrir caja" una vez al día antes de la primera venta, y otra vez tras cada corte (antes de
+    /// la primera venta posterior): para contar el dinero.
     Empleada,
 }
 
@@ -55,7 +56,7 @@ impl Permiso {
 pub enum Autorizacion {
     /// El usuario tiene "abrir caja sin límite".
     Permiso,
-    /// La empleada, una vez al día antes de la primera venta (para contar el cambio).
+    /// La empleada, al empezar el día o tras un corte, antes de vender (para contar el cambio).
     VentanaDiaria,
     /// Con el código de un solo uso.
     Codigo,
@@ -79,7 +80,7 @@ impl Autorizacion {
     fn detalle(self) -> &'static str {
         match self {
             Autorizacion::Permiso => "Se abrió la caja (permiso sin límite).",
-            Autorizacion::VentanaDiaria => "Se abrió la caja para contar el cambio (una vez al día, antes de la primera venta).",
+            Autorizacion::VentanaDiaria => "Se abrió la caja para contar el cambio (al empezar el día o tras un corte, antes de vender).",
             Autorizacion::Codigo => "Se abrió la caja con el código autorizado.",
             Autorizacion::Venta => "Se abrió la caja al cobrar una venta.",
             Autorizacion::Corte => "Se abrió la caja para hacer un corte de caja.",
@@ -307,7 +308,9 @@ impl Base {
     /// Cómo puede abrir el cajón este usuario ahora (botón "Abrir caja", o Intro con el carrito
     /// vacío, que sigue las mismas reglas por D23):
     /// - con "abrir caja sin límite": `Permiso`;
-    /// - empleada, si hoy todavía no hay ventas ni se usó la ventana diaria: `VentanaDiaria`;
+    /// - empleada, si hoy todavía no hay ventas ni se usó la ventana diaria: `VentanaDiaria`. Si hoy
+    ///   ya hubo un corte, solo cuenta lo posterior al último: el corte renueva la ventana (tras él
+    ///   se vuelve a contar el dinero desde cero);
     /// - en cualquier otro caso (también sin ningún permiso de caja, D23): `Codigo`.
     pub fn como_abrir(&self, usuario_id: i64, hoy: &str) -> Result<Autorizacion, ErrorBase> {
         let permisos = self.permisos(usuario_id)?;
@@ -315,10 +318,21 @@ impl Base {
             return Ok(Autorizacion::Permiso);
         }
         if permisos.contains(&Permiso::Empleada) {
-            let ventas: i64 = self.con.query_row("SELECT count(*) FROM ventas WHERE fecha = ?1", params![hoy], |f| f.get(0))?;
+            // Lo que ya existía al hacer el último corte de hoy queda antes de él (0, 0: sin corte).
+            let (ultima_venta, ultimo_evento): (i64, i64) = self
+                .con
+                .query_row(
+                    "SELECT ultima_venta_id, ultimo_evento_id FROM cortes_caja WHERE fecha = ?1 ORDER BY id DESC LIMIT 1",
+                    params![hoy],
+                    |f| Ok((f.get(0)?, f.get(1)?)),
+                )
+                .optional()?
+                .unwrap_or((0, 0));
+            let ventas: i64 =
+                self.con.query_row("SELECT count(*) FROM ventas WHERE fecha = ?1 AND id > ?2", params![hoy, ultima_venta], |f| f.get(0))?;
             let ventana_usada: i64 = self.con.query_row(
-                "SELECT count(*) FROM aperturas_caja WHERE fecha = ?1 AND autorizacion = 'ventana_diaria'",
-                params![hoy],
+                "SELECT count(*) FROM aperturas_caja WHERE fecha = ?1 AND autorizacion = 'ventana_diaria' AND COALESCE(evento_id, 0) > ?2",
+                params![hoy, ultimo_evento],
                 |f| f.get(0),
             )?;
             if ventas == 0 && ventana_usada == 0 {
@@ -582,7 +596,7 @@ mod pruebas {
         let hoy = "2026-11-25";
         assert_eq!(base.como_abrir(duena, hoy).unwrap(), Autorizacion::Permiso);
         assert_eq!(base.como_abrir(otro, hoy).unwrap(), Autorizacion::Codigo, "sin permisos de caja: código (D23)");
-        // La empleada: una vez al día antes de la primera venta.
+        // La empleada: una vez al día antes de la primera venta (sin cortes ese día).
         assert_eq!(base.como_abrir(empleada, hoy).unwrap(), Autorizacion::VentanaDiaria);
         base.registrar_apertura(Autorizacion::VentanaDiaria, None, &m("08:55:00"), None).unwrap();
         assert_eq!(base.como_abrir(empleada, hoy).unwrap(), Autorizacion::Codigo, "la ventana diaria ya se usó");
@@ -592,6 +606,18 @@ mod pruebas {
         assert_eq!(base.como_abrir(empleada, "2026-11-26").unwrap(), Autorizacion::Codigo, "ya hubo una venta");
         // La dueña siempre.
         assert_eq!(base.como_abrir(duena, "2026-11-26").unwrap(), Autorizacion::Permiso);
+        // Un corte renueva la ventana: tras él se cuenta el dinero desde cero…
+        let cambio = [crate::corte::PiezaCambio { tipo: "BILLETE".into(), denominacion: 500.0, cantidad: 1 }];
+        base.registrar_corte(&cambio, &Momento::nuevo("2026-11-26", "14:00:00"), None).unwrap();
+        assert_eq!(base.como_abrir(empleada, "2026-11-26").unwrap(), Autorizacion::VentanaDiaria, "después del corte");
+        base.registrar_apertura(Autorizacion::VentanaDiaria, None, &Momento::nuevo("2026-11-26", "14:05:00"), None).unwrap();
+        assert_eq!(base.como_abrir(empleada, "2026-11-26").unwrap(), Autorizacion::Codigo, "una sola vez por corte");
+        // …y otro corte la renueva otra vez, pero no si ya hubo una venta después de él.
+        base.registrar_corte(&cambio, &Momento::nuevo("2026-11-26", "18:00:00"), None).unwrap();
+        base.con.execute("INSERT INTO ventas (fecha, hora, total, recibido, cambio) VALUES ('2026-11-26', '18:10:00', 1, 1, 0)", []).unwrap();
+        assert_eq!(base.como_abrir(empleada, "2026-11-26").unwrap(), Autorizacion::Codigo, "ya hubo una venta tras el corte");
+        // Un corte de otro día no renueva la de hoy.
+        assert_eq!(base.como_abrir(empleada, "2026-11-25").unwrap(), Autorizacion::Codigo);
     }
 
     #[test]

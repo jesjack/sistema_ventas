@@ -95,7 +95,7 @@ type Vista = 'carrito' | 'ventas' | 'botones' | 'permisos' | 'camaras' | 'desarr
 
 const TEXTO_AUTORIZACION: Record<string, string> = {
   permiso: 'con tu permiso sin límite',
-  ventana_diaria: 'para contar el cambio (una vez al día, antes de la primera venta)',
+  ventana_diaria: 'para contar el cambio (al empezar el día o tras un corte, antes de vender)',
   codigo: 'con el código autorizado',
 }
 
