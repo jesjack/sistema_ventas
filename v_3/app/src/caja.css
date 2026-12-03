@@ -723,3 +723,8 @@ body,
 .grab__archivo { color: var(--nx-fg-muted); overflow-wrap: anywhere; }
 .grab__aviso-canal { color: var(--nx-warning); }
 .grab__error-canal { color: var(--nx-danger); }
+
+/* ---- Cámaras: en vivo ---- */
+.vivo { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; min-height: 0; }
+.vivo[data-completa] { position: fixed; inset: 0; z-index: 50; padding: 10px; background: var(--nx-bg); }
+.vivo .grab__controles .caja__nota { flex: 1; }

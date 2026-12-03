@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { NexButton, NexSegmented } from '@nexfluid/react'
 import { PanelGrabaciones } from './grabaciones.tsx'
+import { PanelVivo } from './vivo.tsx'
 
 type Origen = 'Dvr' | 'Medido' | 'Calculado' | 'Inferido' | 'Ninguno'
 type Fila = { etiqueta: string; valor: string; origen: Origen }
@@ -14,7 +15,7 @@ type Avance = { hecho: number; total: number; paso: string }
 const ORIGEN: Record<Origen, string> = { Dvr: 'DVR', Medido: 'Medido', Calculado: 'Calculado', Inferido: 'Inferido', Ninguno: '' }
 
 export function PanelCamaras() {
-  const [parte, setParte] = useState<'grabaciones' | 'info'>('grabaciones')
+  const [parte, setParte] = useState<'vivo' | 'grabaciones' | 'info'>('grabaciones')
   // Al salir de la vista se suelta el DVR: otra caja (otro usuario) ya puede usarlo.
   useEffect(() => () => void invoke('camaras_soltar'), [])
   return (
@@ -24,11 +25,14 @@ export function PanelCamaras() {
         value={parte}
         onValueChange={(v) => setParte(v as typeof parte)}
         options={[
+          { value: 'vivo', label: 'En vivo' },
           { value: 'grabaciones', label: 'Grabaciones' },
           { value: 'info', label: 'Información del DVR' },
         ]}
       />
-      {parte === 'grabaciones' ? <PanelGrabaciones /> : <InfoDvr />}
+      {parte === 'vivo' && <PanelVivo />}
+      {parte === 'grabaciones' && <PanelGrabaciones />}
+      {parte === 'info' && <InfoDvr />}
     </section>
   )
 }

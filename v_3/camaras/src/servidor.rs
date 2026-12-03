@@ -9,6 +9,41 @@ use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// Los flujos en vivo publicados, por nombre (`vivo-<canal>-<n>.mp4`).
+static VIVOS: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<crate::vivo::Emisora>>>> = std::sync::Mutex::new(None);
+
+pub fn publicar(nombre: &str, emisora: std::sync::Arc<crate::vivo::Emisora>) {
+    VIVOS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(Default::default).insert(nombre.to_string(), emisora);
+}
+
+pub fn retirar(nombre: &str) {
+    if let Some(m) = VIVOS.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        m.remove(nombre);
+    }
+}
+
+fn vivo(nombre: &str) -> Option<std::sync::Arc<crate::vivo::Emisora>> {
+    VIVOS.lock().unwrap_or_else(|p| p.into_inner()).as_ref()?.get(nombre).cloned()
+}
+
+/// Un flujo en vivo: el inicio y los fragmentos según llegan, hasta que se cierre o el
+/// espectador se vaya. Sin largo ni rangos (no se puede buscar en el vivo).
+fn transmitir(emisora: &crate::vivo::Emisora, salida: &mut TcpStream) -> std::io::Result<()> {
+    let Some((inicio, mut desde)) = emisora.suscribir(Duration::from_secs(15)) else {
+        return salida.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    };
+    salida.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")?;
+    salida.write_all(&inicio)?;
+    while let Some((lista, siguiente)) = emisora.desde(desde, Duration::from_secs(2)) {
+        for f in lista {
+            salida.write_all(&f)?;
+        }
+        salida.flush()?;
+        desde = siguiente;
+    }
+    Ok(())
+}
+
 pub struct Servidor {
     puerto: u16,
     clave: String,
@@ -92,7 +127,12 @@ fn atender(conexion: TcpStream, carpeta: &std::path::Path, prefijo: &str) -> std
                 rango_pedido = Some(v.trim().to_string());
             }
         }
-        let archivo = ruta.strip_prefix(prefijo).filter(|n| nombre_valido(n)).map(|n| carpeta.join(n));
+        let nombre = ruta.strip_prefix(prefijo).filter(|n| nombre_valido(n));
+        if let Some(e) = nombre.filter(|_| metodo == "GET").and_then(vivo) {
+            let _ = salida.set_write_timeout(Some(Duration::from_secs(10)));
+            return transmitir(&e, &mut salida);
+        }
+        let archivo = nombre.map(|n| carpeta.join(n));
         let abierto = match (metodo, archivo) {
             ("GET" | "HEAD", Some(a)) => std::fs::File::open(a).ok(),
             _ => None,

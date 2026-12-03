@@ -46,13 +46,11 @@ fn tomar_candado(carpeta: &Path) -> Result<File, String> {
     Ok(archivo)
 }
 
-/// La sesión en vivo (RTSP): llega en el paso 3 de la fase 5.
-pub struct SesionVivo;
-
 impl Transporte for Dvr {
-    type Vivo = SesionVivo;
-    fn abrir_vivo(&self, _canal: u8) -> Result<SesionVivo, String> {
-        Err("El vivo todavía no está hecho en la v3.".into())
+    type Vivo = crate::vivo::SesionVivo;
+    /// RTSP del substream (ver [`crate::vivo`]); el embudo lo llama de uno en uno.
+    fn abrir_vivo(&self, canal: u8) -> Result<crate::vivo::SesionVivo, String> {
+        crate::vivo::abrir(&self.credenciales, canal)
     }
 }
 

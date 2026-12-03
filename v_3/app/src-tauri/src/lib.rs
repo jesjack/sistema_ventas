@@ -1157,6 +1157,21 @@ fn abrir_carpeta(ruta: String) -> Result<(), String> {
     std::process::Command::new("xdg-open").arg(&p).spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir la carpeta: {e}"))
 }
 
+/// El vivo de un canal: su URL local (MP4 fragmentado). Espera su turno en el embudo.
+#[tauri::command]
+async fn vivo_abrir(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>, canal: u8) -> Result<String, String> {
+    sesion_desarrollador(&estado)?;
+    tauri::async_runtime::spawn_blocking(move || app.state::<camaras_caja::Camaras>().abrir_vivo(&carpeta_compartida(), canal))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Cierra todo el vivo (al dejar esa vista); lo que esperaba turno se cancela.
+#[tauri::command]
+async fn vivo_cerrar(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<camaras_caja::Camaras>().cerrar_vivos()).await.map_err(|e| e.to_string())
+}
+
 /// Al salir de la vista de cámaras: suelta el DVR (otra caja ya puede usarlo).
 #[tauri::command]
 fn camaras_soltar(camaras: tauri::State<'_, camaras_caja::Camaras>) {
@@ -1287,7 +1302,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

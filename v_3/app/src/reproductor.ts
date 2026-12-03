@@ -16,7 +16,7 @@ export type Tramo = { inicio: string; fin: string }
 export type CanalDia = { canal: number; tramos: Tramo[]; error: string | null }
 type BloqueListo = { archivo: string; canal: number; inicio: string; fin: string; hay_video: boolean; url: string }
 
-export type EstadoCanal = 'video' | 'cargando' | 'sin-grabacion' | 'error'
+export type EstadoCanal = 'video' | 'cargando' | 'conectando' | 'sin-grabacion' | 'error'
 export type Instantanea = {
   posicion: number
   reproduciendo: boolean

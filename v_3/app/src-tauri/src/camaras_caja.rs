@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use camaras::dvr::Dvr;
-use camaras::embudo::{Embudo, EmbudoDebil, Prioridad};
+use camaras::embudo::{Concesion, Embudo, EmbudoDebil, Prioridad};
 use camaras::grabaciones::{self, Bloque, Bloques};
 use camaras::servidor::Servidor;
 use serde::Serialize;
@@ -28,6 +28,14 @@ pub struct Camaras {
     /// chocaría con su candado ("otra ventana…") y, en el mismo proceso, sumaría sus límites.
     soltado: Mutex<Option<(EmbudoDebil<Dvr>, Weak<Bloques>)>>,
     cancelaciones: Mutex<HashMap<u64, Arc<AtomicBool>>>,
+    /// Las sesiones en vivo abiertas, por canal, con el nombre con que las sirve el servidor.
+    vivos: Mutex<HashMap<u8, (Concesion<Dvr>, String)>>,
+    /// Cancela las aperturas de vivo que aún esperan turno (al salir del vivo). Se cambia por una
+    /// nueva en cada cierre: lo pedido antes queda cancelado aunque se vuelva a entrar enseguida.
+    cancelar_vivo: Mutex<Arc<AtomicBool>>,
+    /// Un canal se abre de uno en uno: dos pedidos seguidos no abren dos sesiones.
+    abriendo: [Mutex<()>; 5],
+    numero_vivo: std::sync::atomic::AtomicU64,
 }
 
 fn carpeta_bloques() -> PathBuf {
@@ -73,6 +81,7 @@ impl Camaras {
 
     /// Suelta el DVR. Lo que esté en curso termina con su copia del embudo.
     pub fn soltar(&self) {
+        self.cerrar_vivos();
         for c in self.cancelaciones.lock().unwrap_or_else(|p| p.into_inner()).drain() {
             c.1.store(true, Ordering::SeqCst);
         }
@@ -86,6 +95,63 @@ impl Camaras {
         let mut m = self.cancelaciones.lock().unwrap_or_else(|p| p.into_inner());
         m.retain(|s, _| *s + 8 > sesion);
         m.entry(sesion).or_default().clone()
+    }
+
+    /// Abre (o reutiliza) el vivo de un canal y devuelve su URL local. Espera su turno en el
+    /// embudo: de una en una, 1.5 s entre conexiones y sin descargas en curso.
+    pub fn abrir_vivo(&self, compartida: &Path, canal: u8) -> Result<String, String> {
+        if !camaras::informe::CANALES.contains(&canal) {
+            return Err("Canal no válido.".into());
+        }
+        let servidor = servidor()?;
+        let cancelar = self.cancelar_vivo.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let _turno = self.abriendo[canal as usize].lock().unwrap_or_else(|p| p.into_inner());
+        if cancelar.load(Ordering::SeqCst) {
+            return Err("Cancelado.".into());
+        }
+        {
+            let mut v = self.vivos.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some((c, nombre)) = v.get_mut(&canal) {
+                if c.sesion().viva() {
+                    return Ok(servidor.url(nombre));
+                }
+                let (c, nombre) = v.remove(&canal).unwrap();
+                camaras::servidor::retirar(&nombre);
+                drop(v);
+                drop(c);
+            }
+        }
+        let embudo = self.embudo(compartida)?;
+        let mut concesion = embudo.vivo(canal, &cancelar).map_err(|e| e.to_string())?;
+        if cancelar.load(Ordering::SeqCst) {
+            // Se salió del vivo mientras se abría: se cierra sin publicarla.
+            return Err("Cancelado.".into());
+        }
+        let n = self.numero_vivo.fetch_add(1, Ordering::SeqCst);
+        let nombre = format!("vivo-{canal}-{n}.mp4");
+        camaras::servidor::publicar(&nombre, concesion.sesion().emisora());
+        let url = servidor.url(&nombre);
+        let anterior = self.vivos.lock().unwrap_or_else(|p| p.into_inner()).insert(canal, (concesion, nombre));
+        if let Some((c, nombre)) = anterior {
+            camaras::servidor::retirar(&nombre);
+            drop(c);
+        }
+        Ok(url)
+    }
+
+    /// Cierra todo el vivo (al salir de esa vista): las descargas pueden seguir.
+    pub fn cerrar_vivos(&self) {
+        {
+            let mut c = self.cancelar_vivo.lock().unwrap_or_else(|p| p.into_inner());
+            c.store(true, Ordering::SeqCst);
+            *c = Arc::new(AtomicBool::new(false));
+        }
+        let todos: Vec<_> = self.vivos.lock().unwrap_or_else(|p| p.into_inner()).drain().collect();
+        // Fuera del candado: cerrar una sesión espera a que su hilo termine.
+        for (_, (c, nombre)) in todos {
+            camaras::servidor::retirar(&nombre);
+            drop(c);
+        }
     }
 
     pub fn cancelar(&self, sesion: u64) {

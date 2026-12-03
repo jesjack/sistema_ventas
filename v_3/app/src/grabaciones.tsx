@@ -70,7 +70,7 @@ const IconoGuardar = () => (
     <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" />
   </Svg>
 )
-const IconoPantalla = () => (
+export const IconoPantalla = () => (
   <Svg>
     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
   </Svg>
@@ -160,13 +160,13 @@ function Aviso({ texto, alReintentar }: { texto: string; alReintentar: () => voi
   )
 }
 
-const ESTADOS: Record<EstadoCanal, string> = { cargando: 'Cargando…', 'sin-grabacion': 'Sin grabación a esta hora', error: 'No se pudo bajar', video: '' }
+export const ESTADOS: Record<EstadoCanal, string> = { cargando: 'Cargando…', conectando: 'Conectando…', 'sin-grabacion': 'Sin grabación a esta hora', error: 'No se pudo bajar', video: '' }
 
 type Zoom = { z: number; x: number; y: number }
 const SIN_ZOOM: Zoom = { z: 1, x: 0, y: 0 }
 
 /** Un canal: su `<video>`, el estado encima, rueda = zoom en el puntero, arrastrar = moverse. */
-function Canal({
+export function Canal({
   canal,
   estado,
   oculto,
