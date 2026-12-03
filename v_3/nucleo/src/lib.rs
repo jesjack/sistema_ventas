@@ -16,6 +16,7 @@ pub mod catalogo;
 pub mod cobro;
 pub mod corrector;
 pub mod corte;
+pub mod respaldo;
 pub mod esquema;
 pub mod etiqueta;
 pub mod importar;

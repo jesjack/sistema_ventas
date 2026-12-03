@@ -28,8 +28,12 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
    `.desktop`. Probarlo con la sesión de otro usuario, no solo la de jesjack.
 4. **Importación final** con la v2 cerrada. `reimportar_v2.sh` trabaja con las rutas de desarrollo y
    DESCARTA las ventas de la v3: solo sirve antes del cambio, nunca después.
-5. **Respaldo automático de la base** de la v3 y plan para volver a la v2 (qué hacer con las ventas
-   hechas en la v3).
+   SQLite crea la base con permiso 644 (ignora el umask abierto de la caja): después de importar,
+   correr `preparar_carpeta_compartida.sh`, que la abre a todos; si no, solo quien importó escribe.
+5. **Respaldo automático de la base:** hecho (2026-12-03, `nucleo::respaldo`): uno por día en
+   `respaldos/` junto a la base (al abrir la caja y tras cada corte), se conservan 30. Queda en la
+   MISMA PC: si el disco falla, se pierde todo; falta decidir una copia fuera (USB, nube). **Falta:**
+   plan para volver a la v2 (qué hacer con las ventas hechas en la v3).
 
 ## Por decidir con el usuario
 

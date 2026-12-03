@@ -494,6 +494,24 @@ fn vigilar_turno(app: tauri::AppHandle) {
 }
 
 /// Latido cada `LATIDO` mientras viva la app (hilo de fondo; un fallo solo se anota).
+/// El respaldo del día en `respaldos/` junto a la base (`nucleo::respaldo`): al abrir la caja si hoy
+/// aún no hay, y forzado tras cada corte (el día queda cerrado). En otro hilo: no detiene la ventana.
+/// Un fallo solo se anota: el respaldo nunca impide vender.
+fn respaldar(app: &tauri::AppHandle, forzar: bool) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let estado = app.state::<Compartido>();
+        let Ok(e) = estado.lock() else { return };
+        let Ok(base) = &e.base else { return };
+        let carpeta = e.ruta.parent().map(Path::to_path_buf).unwrap_or_default().join("respaldos");
+        match base.respaldo_del_dia(&carpeta, &Momento::ahora().fecha, forzar, nucleo::respaldo::DIAS_DE_RESPALDO) {
+            Ok(Some(ruta)) => log::info!("Respaldo hecho: {}", ruta.display()),
+            Ok(None) => {}
+            Err(error) => log::error!("No se pudo hacer el respaldo: {error}"),
+        }
+    });
+}
+
 fn iniciar_latido(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(LATIDO);
@@ -542,12 +560,13 @@ fn abrir_caja_para_corte(estado: tauri::State<'_, Compartido>, impresora: tauri:
 /// Corte de caja, paso 2: con lo que se deja de cambio (lo escrito para cada denominación, vacío =
 /// 0). Desde aquí VENTAS REALIZADAS de hoy empieza con ese cambio. Devuelve el resumen.
 #[tauri::command]
-fn hacer_corte(estado: tauri::State<'_, Compartido>, impresora: tauri::State<'_, Impresora>, cantidades: Vec<String>) -> Result<String, String> {
+fn hacer_corte(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>, impresora: tauri::State<'_, Impresora>, cantidades: Vec<String>) -> Result<String, String> {
     let cambio = nucleo::corte::leer_cambio(&cantidades)?;
     let sesion = sesion_con_turno(&estado)?;
     let cuando = chrono::Local::now().naive_local();
     con_base(&estado, |b| b.registrar_corte(&cambio, &Momento::ahora(), Some(sesion.id)).map(|_| ()).map_err(|e| e.to_string()))?;
     let resumen = nucleo::corte::resumen_del_cambio(&cambio);
+    respaldar(&app, true);
     // El ticket del corte (como la v2: si falla, el corte ya quedó hecho; solo se avisa).
     let (tienda, _) = tienda_o_aviso(&carpeta_datos(&estado)?);
     match enviar(&impresora, &estado, &nucleo::ticket::ticket_corte(&tienda, &cambio, Some(&sesion.usuario), cuando)) {
@@ -1071,6 +1090,7 @@ pub fn run() {
       };
       app.manage(Mutex::new(Estado { ruta, base, sesion }));
       iniciar_latido(app.handle().clone());
+      respaldar(app.handle(), false);
       vigilar_turno(app.handle().clone());
       app.manage::<Impresora>(Arc::new(impresora::Impresora::nueva()));
       app.manage::<Etiquetadora>(Arc::new(etiquetadora::Etiquetadora::nueva()));
