@@ -111,7 +111,7 @@ de la app (no en la hoja) y la app abre las cámaras a esa hora.
 | 9 | Enter se consume en UNO | ❌ No aplica |
 | 10 | Conservar "¿venta en curso?" además de D17 | ✅ Sigue |
 | 11 | El ticket abre el cajón; sin ticket, tarea propia | ✅ Sigue (D23 ya los registra a los dos) |
-| 12 | Código de caja de la V2 (`7410`) público en GitHub | ✅ **Sigue pendiente en la V2**: cambiarlo |
+| 12 | Código de caja de la V2 público en GitHub | ✅ **Sigue pendiente en la V2**: cambiarlo |
 | 13 | Lector con distribución de EE. UU. | ✅ Sigue (ver D1) |
 
 ## Preguntas nuevas que abre el cambio (respondidas el 2026-11-24)

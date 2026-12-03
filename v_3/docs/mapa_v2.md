@@ -525,7 +525,7 @@ Lo que queda sin decidir o sin medir después de cerrar D1–D20. Los diagramas 
 
 **Fuera de la V3, pero detectado aquí**
 
-12. El código de apertura de caja de la V2 (`7410`, en `nucleo/config.py`) es público en el
+12. El código de apertura de caja de la V2 (en `nucleo/config.py`) es público en el
     repositorio de GitHub. Conviene cambiarlo en la V2.
 13. **Posibilidad, a revisar más adelante:** lector de códigos con distribución de teclado de
     EE. UU.: `SN:GLH…` llega como `SNÑGLH…` (D1). En la práctica casi no estorba: los códigos

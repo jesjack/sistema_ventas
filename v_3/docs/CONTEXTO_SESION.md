@@ -35,7 +35,7 @@ haga todo lo que hace la v2.
 | 1 | Núcleo en Rust: reglas de la v2 probadas contra ella, base propia de la v3 con importación, turno y permisos | **Hecha** (2026-11-24, §8) |
 | 2 | Pantalla de venta completa (captura, carrito, cobro, VENTAS REALIZADAS), en paralelo con la v2 sobre una copia | **Bloque 1 hecho** (§9); faltan corte, catálogo, códigos de barras, admin. de botones, prueba en paralelo |
 | 3 | Hardware: ticket, cajón (reglas D21/D23), etiquetas | **Hecha** (§10): ticket, cajón y etiquetas probados en el hardware real (2026-11-28) |
-| 4 | Administración: usuarios, roles, turnos, botones | **Empezada** (2026-12-02): botones (`adminBotones.tsx`) y permisos por usuario (`adminPermisos.tsx`, falta que el usuario la revise) |
+| 4 | Administración: usuarios, roles, turnos, botones | **Empezada** (2026-12-02): botones (`adminBotones.tsx`) y permisos por usuario (`adminPermisos.tsx`, revisada por el usuario) |
 | 5 | Cámaras en Rust dentro de la app: embudo al DVR, vivo, grabaciones, "VER EN CÁMARAS" (ver `camaras_v3.md`) | Video probado (2026-11-24) |
 | 6 | Instaladores de Tauri (.deb) con sus dependencias (`gstreamer1.0-plugins-bad`, VA-API) | `.deb` probado |
 
@@ -169,7 +169,7 @@ cd ~/sistema_ventas_v3/v_3/app && sed -i "s/0.9.0-caja.18.tgz/$N.tgz/g" package.
 1. ~~Cerrar la fase 0~~ **Hecho (2026-11-24):** release medido (§3).
 2. ~~Repasar D1–D23~~ **Hecho (2026-11-24):** `docs/repaso_decisiones_sin_calc.md`. Dejó cinco
    preguntas nuevas (P1–P5: botones configurables, NexSheets, canal con `camera_viewer`, Python
-   para las cámaras, impresoras desde Rust) y recuerda que el código de caja de la V2 (`7410`)
+   para las cámaras, impresoras desde Rust) y recuerda que el código de caja de la V2
    sigue público en GitHub.
 3. Hablar con Chris: PR de la rama `jesjack/fix/nexinput-nexselect-webkit`; platicar las
    propuestas y los puntos de diseño del reporte.
@@ -266,7 +266,7 @@ en paralelo con la v2 sobre una importación reciente.
 No habrá prueba en paralelo por parte de Nancy ni de la empleada (no son testers). Cuando la v3 esté
 COMPLETA, el usuario reemplaza el `.desktop` de la v2 por el de la v3 y ellas la usan como usuarias;
 su visto bueno es usarla día a día. Por eso, antes del cambio:
-- **Paridad completa** con lo que ellas usan de la v2 (lista a revisar con el usuario).
+- **Paridad completa** con lo que ellas usan de la v2 (lista: `lista_cambio_v2_v3.md`, a revisar con el usuario).
 - **Importación final** de la base real justo en el cambio (`reimportar_v2.sh`), con la v2 cerrada.
 - **Hardware REAL por defecto** en la instalación (escáner, ticket, cajón, NIIMBOT): lo simulado es
   solo para desarrollo mientras la v2 sea la oficial.

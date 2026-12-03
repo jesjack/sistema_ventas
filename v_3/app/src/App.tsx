@@ -564,7 +564,7 @@ export default function App() {
 
   // ---- Corte de caja (como la v2): se abre el cajón, se escribe el cambio que se queda en la caja
   // (piezas de cada billete y moneda), se confirma (Intro = Regresar) y VENTAS REALIZADAS de hoy
-  // empieza con ese cambio. El ticket del corte llega con las impresoras (fase 3).
+  // empieza con ese cambio. Rust imprime el ticket del corte.
   const [denominaciones, setDenominaciones] = useState<Denominacion[]>([])
   useEffect(() => {
     invoke<Denominacion[]>('denominaciones').then(setDenominaciones, () => {})
@@ -712,7 +712,7 @@ export default function App() {
       const resumen = await invoke<string>('hacer_corte', { cantidades: corte.cantidades })
       setCorte(null)
       leerEstadoCaja()
-      setAviso({ tono: 'success', texto: `Corte de caja hecho. Cambio en caja: ${resumen}. (Ticket del corte: fase 3.)` })
+      setAviso({ tono: 'success', texto: `Corte de caja hecho. Cambio en caja: ${resumen}.` })
       setFecha(hoy)
       setVista('ventas')
       setRecargaVentas((n) => n + 1)
