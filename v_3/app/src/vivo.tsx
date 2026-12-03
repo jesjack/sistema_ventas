@@ -49,11 +49,14 @@ function useVideoEnVivo(canal: number, activo: boolean, alEstado: (e: Estado) =>
     let mostrando = false
     const t = window.setInterval(() => {
       const v = video.current
-      if (!v || !v.buffered.length) return
-      const borde = v.buffered.end(v.buffered.length - 1)
-      if (borde - v.currentTime > RETRASO_MAX_S) v.currentTime = Math.max(0, borde - 0.3)
+      if (!v) return
+      // Con un flujo sin fin WebKit puede no informar lo cargado: el borde solo se usa si lo hay.
+      if (v.buffered.length) {
+        const borde = v.buffered.end(v.buffered.length - 1)
+        if (borde - v.currentTime > RETRASO_MAX_S) v.currentTime = Math.max(0, borde - 0.3)
+      }
       if (v.paused && v.readyState >= 2) void v.play().catch(() => {})
-      if (v.currentTime !== anterior) {
+      if (v.readyState >= 2 && v.currentTime !== anterior) {
         anterior = v.currentTime
         quieto = 0
         if (!mostrando) {
