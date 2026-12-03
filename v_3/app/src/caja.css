@@ -527,14 +527,14 @@ body,
 .caja__marco-botones {
   max-width: 100%;
 }
-.caja__hoja--botones .nx-sheet__cell {
+:is(.caja__hoja--botones, .caja__hoja--permisos) .nx-sheet__cell {
   justify-content: center;
   padding: 0;
   color: var(--nx-accent);
   font-weight: 700;
   cursor: pointer;
 }
-.caja__hoja--botones .nx-sheet__cell:hover {
+:is(.caja__hoja--botones, .caja__hoja--permisos) .nx-sheet__cell:hover {
   background: var(--nx-accent-soft);
 }
 .caja__hoja--botones [role='row'][aria-rowindex='2'] :is(.nx-sheet__cell, .nx-sheet__rowhead) {

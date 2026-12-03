@@ -858,7 +858,7 @@ fn sesion_desarrollador(estado: &tauri::State<'_, Compartido>) -> Result<Sesion,
     let es = con_base(estado, |b| {
         Ok(b.permisos(sesion.usuario_id).map_err(|e| e.to_string())?.contains(&nucleo::caja::Permiso::Desarrollador))
     })?;
-    if es { Ok(sesion) } else { Err("Solo un desarrollador puede administrar los botones.".into()) }
+    if es { Ok(sesion) } else { Err("Solo un desarrollador puede usar la administración.".into()) }
 }
 
 #[derive(Serialize)]
@@ -916,6 +916,29 @@ fn crear_boton(estado: tauri::State<'_, Compartido>, etiqueta: String, accion: S
     con_base(&estado, |b| b.crear_boton(&etiqueta, &accion))
 }
 
+// ---- Permisos por usuario (D21; solo desarrollador) --------------------------------------------
+
+#[tauri::command]
+fn permisos_admin(estado: tauri::State<'_, Compartido>) -> Result<Vec<nucleo::caja::UsuarioPermisos>, String> {
+    sesion_desarrollador(&estado)?;
+    con_base(&estado, |b| b.usuarios_permisos(&Base::usuarios_del_equipo(), &nucleo::sesiones::DatosUsuario::del_sistema()).map_err(|e| e.to_string()))
+}
+
+#[tauri::command]
+fn poner_permiso(estado: tauri::State<'_, Compartido>, usuario: Option<i64>, nombre: String, permiso: String, dar: bool) -> Result<(), String> {
+    let sesion = sesion_desarrollador(&estado)?;
+    let permiso = nucleo::caja::Permiso::de_clave(&permiso).ok_or("Ese permiso no existe.")?;
+    con_base(&estado, |b| {
+        // Un usuario de esta PC que todavía no abre la caja se registra aquí (como con los botones).
+        let usuario = match usuario {
+            Some(id) => id,
+            None if Base::usuarios_del_equipo().contains(&nombre) => b.usuario_de_este_equipo(&nombre).map_err(|e| e.to_string())?.0,
+            None => return Err("Ese usuario no existe en esta PC.".into()),
+        };
+        b.cambiar_permiso(sesion.usuario_id, usuario, permiso, dar).map_err(|e| e.to_string())
+    })
+}
+
 /// Estado de la lectura directa del escáner (para Desarrollador).
 #[tauri::command]
 fn estado_escaner(escaner: tauri::State<'_, Arc<escaner::Escaner>>) -> escaner::EstadoEscaner {
@@ -959,7 +982,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

@@ -35,7 +35,7 @@ haga todo lo que hace la v2.
 | 1 | Núcleo en Rust: reglas de la v2 probadas contra ella, base propia de la v3 con importación, turno y permisos | **Hecha** (2026-11-24, §8) |
 | 2 | Pantalla de venta completa (captura, carrito, cobro, VENTAS REALIZADAS), en paralelo con la v2 sobre una copia | **Bloque 1 hecho** (§9); faltan corte, catálogo, códigos de barras, admin. de botones, prueba en paralelo |
 | 3 | Hardware: ticket, cajón (reglas D21/D23), etiquetas | **Hecha** (§10): ticket, cajón y etiquetas probados en el hardware real (2026-11-28) |
-| 4 | Administración: usuarios, roles, turnos, botones | |
+| 4 | Administración: usuarios, roles, turnos, botones | **Empezada** (2026-12-02): botones (`adminBotones.tsx`) y permisos por usuario (`adminPermisos.tsx`, falta que el usuario la revise) |
 | 5 | Cámaras en Rust dentro de la app: embudo al DVR, vivo, grabaciones, "VER EN CÁMARAS" (ver `camaras_v3.md`) | Video probado (2026-11-24) |
 | 6 | Instaladores de Tauri (.deb) con sus dependencias (`gstreamer1.0-plugins-bad`, VA-API) | `.deb` probado |
 

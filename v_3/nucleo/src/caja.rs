@@ -45,7 +45,7 @@ impl Permiso {
         }
     }
 
-    fn de_clave(clave: &str) -> Option<Self> {
+    pub fn de_clave(clave: &str) -> Option<Self> {
         Self::TODOS.into_iter().find(|p| p.clave() == clave)
     }
 }
@@ -111,6 +111,16 @@ pub struct CodigoCaja {
     pub retirado: Option<UsoCodigo>,
 }
 
+/// Un usuario en la pantalla de permisos.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct UsuarioPermisos {
+    /// `None`: usuario de este equipo que todavía no abre la caja (se registra al darle un permiso).
+    pub id: Option<i64>,
+    pub nombre: String,
+    pub de_este_equipo: bool,
+    pub permisos: Vec<&'static str>,
+}
+
 /// Con esta cantidad de códigos disponibles o menos, el botón avisa que quedan pocos.
 pub const POCOS_CODIGOS: i64 = 2;
 
@@ -120,6 +130,10 @@ pub enum ErrorCaja {
     CodigoCorto(usize),
     #[error("Solo alguien con permiso para abrir la caja sin límite puede administrar los códigos.")]
     SinPermisoParaElCodigo,
+    #[error("Solo un desarrollador puede cambiar los permisos.")]
+    SoloDesarrollador,
+    #[error("No puedes quitarte a ti mismo el permiso de desarrollador: pídeselo a otro desarrollador.")]
+    PropioDesarrollador,
     /// No queda ningún código disponible (nunca hubo, o todos se usaron o retiraron).
     #[error("No hay códigos de caja disponibles. Pide a quien tenga permiso para abrir la caja sin límite que la abra o agregue códigos.")]
     SinCodigo,
@@ -213,6 +227,51 @@ impl Base {
 
     pub fn quitar_permiso(&mut self, usuario_id: i64, permiso: Permiso) -> Result<(), ErrorBase> {
         self.con.execute("DELETE FROM permisos_usuario WHERE usuario_id = ?1 AND permiso = ?2", params![usuario_id, permiso.clave()])?;
+        Ok(())
+    }
+
+    /// Los usuarios de la pantalla de permisos: los de este equipo (`equipo`), hayan abierto la caja
+    /// o no, y los del historial que tengan algún permiso. Los de este equipo se reconocen con los
+    /// MISMOS datos que al abrir la caja (`asegurar_usuario`), no solo por el nombre: un homónimo de
+    /// otra PC es otro usuario y no debe recibir el permiso.
+    pub fn usuarios_permisos(&self, equipo: &[String], datos: &crate::sesiones::DatosUsuario) -> Result<Vec<UsuarioPermisos>, ErrorBase> {
+        let mut usuarios: Vec<UsuarioPermisos> = Vec::new();
+        for nombre in equipo {
+            let id: Option<i64> = self
+                .con
+                .query_row(
+                    "SELECT id FROM usuarios_sistema WHERE nombre_usuario = ?1 AND sistema_operativo = ?2
+                     AND COALESCE(nombre_equipo, '') = ?3 AND COALESCE(dominio, '') = ?4",
+                    params![nombre, datos.sistema_operativo, datos.nombre_equipo, datos.dominio],
+                    |f| f.get(0),
+                )
+                .optional()?;
+            let permisos = id.map(|id| self.permisos(id)).transpose()?.unwrap_or_default();
+            usuarios.push(UsuarioPermisos { id, nombre: nombre.clone(), de_este_equipo: true, permisos: permisos.iter().map(|p| p.clave()).collect() });
+        }
+        let mut consulta = self.con.prepare(
+            "SELECT id, nombre_usuario FROM usuarios_sistema WHERE id IN (SELECT usuario_id FROM permisos_usuario) ORDER BY nombre_usuario, id",
+        )?;
+        let con_permisos: Vec<(i64, String)> = consulta.query_map([], |f| Ok((f.get(0)?, f.get(1)?)))?.collect::<Result<_, _>>()?;
+        for (id, nombre) in con_permisos {
+            if !usuarios.iter().any(|u| u.id == Some(id)) {
+                let permisos = self.permisos(id)?.iter().map(|p| p.clave()).collect();
+                usuarios.push(UsuarioPermisos { id: Some(id), nombre, de_este_equipo: false, permisos });
+            }
+        }
+        Ok(usuarios)
+    }
+
+    /// Da o quita un permiso a nombre de `quien` (D21: solo un desarrollador). Nadie se quita a sí
+    /// mismo "desarrollador": así siempre queda al menos uno que pueda administrar.
+    pub fn cambiar_permiso(&mut self, quien: i64, usuario_id: i64, permiso: Permiso, dar: bool) -> Result<(), ErrorCaja> {
+        if !self.tiene_permiso(quien, Permiso::Desarrollador)? {
+            return Err(ErrorCaja::SoloDesarrollador);
+        }
+        if !dar && quien == usuario_id && permiso == Permiso::Desarrollador {
+            return Err(ErrorCaja::PropioDesarrollador);
+        }
+        if dar { self.otorgar_permiso(usuario_id, permiso)? } else { self.quitar_permiso(usuario_id, permiso)? }
         Ok(())
     }
 
@@ -437,6 +496,36 @@ mod pruebas {
         assert_eq!(base.permisos(duena).unwrap(), vec![Permiso::AbrirCajaSinLimite]);
         base.quitar_permiso(duena, Permiso::AbrirCajaSinLimite).unwrap();
         assert!(base.permisos(duena).unwrap().is_empty());
+    }
+
+    #[test]
+    fn solo_un_desarrollador_cambia_permisos_y_no_se_quita_el_suyo() {
+        let (mut base, duena, empleada, otro) = base_con_usuarios();
+        assert!(matches!(base.cambiar_permiso(duena, otro, Permiso::Empleada, true), Err(ErrorCaja::SoloDesarrollador)));
+        assert!(base.permisos(otro).unwrap().is_empty());
+        base.otorgar_permiso(otro, Permiso::Desarrollador).unwrap();
+        base.cambiar_permiso(otro, empleada, Permiso::Empleada, false).unwrap();
+        assert!(base.permisos(empleada).unwrap().is_empty());
+        assert!(matches!(base.cambiar_permiso(otro, otro, Permiso::Desarrollador, false), Err(ErrorCaja::PropioDesarrollador)));
+        assert_eq!(base.permisos(otro).unwrap(), vec![Permiso::Desarrollador]);
+        // Otro desarrollador sí se lo puede quitar.
+        base.cambiar_permiso(otro, duena, Permiso::Desarrollador, true).unwrap();
+        base.cambiar_permiso(duena, otro, Permiso::Desarrollador, false).unwrap();
+        assert!(base.permisos(otro).unwrap().is_empty());
+    }
+
+    #[test]
+    fn un_homonimo_de_otra_pc_no_es_el_usuario_de_este_equipo() {
+        let (mut base, ajena, empleada, _) = base_con_usuarios(); // sin nombre_equipo: de otra PC
+        let datos = crate::sesiones::DatosUsuario::del_sistema();
+        let equipo = vec!["nancy".to_string()];
+        let lista = base.usuarios_permisos(&equipo, &datos).unwrap();
+        assert_eq!((lista[0].id, lista[0].de_este_equipo, lista[0].permisos.len()), (None, true, 0));
+        let historial: Vec<_> = lista[1..].iter().map(|u| u.id).collect();
+        assert_eq!(historial, vec![Some(empleada), Some(ajena)]);
+        let (propia, _) = base.usuario_de_este_equipo("nancy").unwrap();
+        assert_ne!(propia, ajena);
+        assert_eq!(base.usuarios_permisos(&equipo, &datos).unwrap()[0].id, Some(propia));
     }
 
     #[test]

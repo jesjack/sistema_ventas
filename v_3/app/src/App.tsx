@@ -9,6 +9,7 @@ import { Icono } from './iconos.tsx'
 import { PanelCodigos, PanelRegistro } from './codigos.tsx'
 import { PanelCatalogo } from './catalogo.tsx'
 import { PanelBotones } from './adminBotones.tsx'
+import { PanelPermisos } from './adminPermisos.tsx'
 import { PanelImprimirCodigos, destinoEscaneo } from './imprimirCodigos.tsx'
 import type { NexCorner, NexMotion, NexRadius } from '@nexfluid/react'
 import { agregarAlCarrito, dinero, leerNumero, totalDelCarrito, type FilaCarrito } from './carrito.ts'
@@ -89,7 +90,7 @@ const ESTILO_MODAL: CSSProperties = { width: 'min(460px, calc(100vw - 32px))' }
 type ModoCobro = 'normal' | 'sinTicket' | 'tarjeta'
 
 /** Las pantallas de la caja (arriba de todo): la venta, las ventas realizadas y el desarrollador. */
-type Vista = 'carrito' | 'ventas' | 'botones' | 'desarrollador'
+type Vista = 'carrito' | 'ventas' | 'botones' | 'permisos' | 'desarrollador'
 
 const TEXTO_AUTORIZACION: Record<string, string> = {
   permiso: 'con tu permiso sin límite',
@@ -1054,6 +1055,7 @@ export default function App() {
               ...(esDesarrollador
                 ? [
                     { value: 'botones', label: 'Botones' },
+                    { value: 'permisos', label: 'Permisos' },
                     { value: 'desarrollador', label: 'Desarrollador' },
                   ]
                 : []),
@@ -1233,6 +1235,8 @@ export default function App() {
           )}
 
           {vista === 'botones' && esDesarrollador && <PanelBotones alCambiar={leerBotones} />}
+
+          {vista === 'permisos' && esDesarrollador && <PanelPermisos alCambiar={leerEstadoCaja} />}
 
           {vista === 'desarrollador' && esDesarrollador && (
             <section className="caja__medicion" aria-label="Desarrollador">
