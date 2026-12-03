@@ -11,7 +11,7 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
 | AUTOCOMPLETADO (catálogo), VER CÓDIGOS, VER VENTAS | Hecho |
 | IMPRIMIR CÓDIGOS | Hecho, probado en la NIIMBOT |
 | IMPRIMIR CÓDIGO DE BARRAS (inactivo en la v2) | Abre la misma pantalla de IMPRIMIR CÓDIGOS |
-| VER CÁMARAS | Abre el visor de la v2 hasta la fase 5 (falta probarlo) |
+| VER CÁMARAS | Abre el visor de la v2 hasta la fase 5 (probado 2026-12-03) |
 
 ## Bloquea el cambio
 
@@ -39,8 +39,8 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
   `ver_camaras`), así que la carpeta `v_2` y su `.venv` deben seguir en la PC. En la instalación, su
   ruta va en `tienda.json` (`carpeta_v2`). Probar también con la sesión de otro usuario.
 - **Escáner con otra ventana enfrente:** lo ideal es que la caja pase al frente; basta una
-  notificación si no se puede. En prueba: ocultar y mostrar la ventana (`escaner::pasar_al_frente`;
-  botón de prueba en Desarrollador). Si no funciona: una extensión pequeña de GNOME Shell.
+  notificación si no se puede. **Funciona (probado 2026-12-03, también escaneando):** ocultar y
+  mostrar la ventana (`escaner::pasar_al_frente`; botón de prueba en Desarrollador).
 
 ## No bloquea
 

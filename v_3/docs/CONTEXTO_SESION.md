@@ -345,7 +345,8 @@ uno viejo más largo se puede dejar; sin duplicados; aviso de etiquetas impresas
 `src/codigos.tsx`; comandos `codigos_barras`, `registrar_codigo`, `actualizar_codigo`.
 
 **Pendiente del escáner directo:** lee bien y no escribe en la app de enfrente (probado), pero la
-ventana NO pasa al frente en Wayland; se verá después.
+ventana NO pasaba al frente en Wayland. **Resuelto (2026-12-03):** si pedir el foco no basta, se
+oculta y se vuelve a mostrar (GNOME enfoca una ventana recién aparecida); probado escaneando.
 
 **Catálogo (AUTOCOMPLETADO, 2026-11-26, hecho):** como la v2 (agregar, renombrar, eliminar si no
 tiene códigos; nombres en minúsculas en la base, con formato al mostrar) + **corrector**
