@@ -100,3 +100,16 @@ conexiones al DVR**: el tipo `Dvr` no se puede construir fuera del módulo del e
   (51820) antes de conectarse, y avisar.
 - **Archivador:** fuera de la V3 por la salud del DVR (decidido en `mapa_v2.md`); si volviera,
   sería otro cliente del mismo embudo, no un proceso aparte.
+
+## 5. Fase 5 en marcha (2026-12-03)
+
+- **Paso 1, el embudo:** `v_3/camaras/src/embudo.rs` (crate `camaras`). Tres carriles (vivo,
+  descargas, consultas) con los límites de `limites.rs`; 8 pruebas contra un DVR falso.
+- **Paso 2, el transporte:** digest HTTP (`http.rs`), `dvr.rs` (solo dentro del embudo; se niega
+  si hay un `camera_viewer` de la v2 abierto). Credenciales en `/var/lib/sistema-ventas/dvr.env`
+  (`app/scripts/preparar_dvr.sh`, copia del `.env` de la v2).
+- **Primer contacto real (2026-12-03 15:33), con el usuario presente:** `consulta_dvr`, tres
+  consultas ligeras en serie, **0.2 s** en total, sin errores. El equipo responde como `DH-XVR1A04`.
+- Se rehacen las cuatro partes del visor de la v2 (decidido): vivo, grabaciones, exportar clips e
+  información del DVR.
+
