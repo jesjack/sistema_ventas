@@ -113,6 +113,22 @@ pub struct Embudo<T: Transporte> {
     interno: Arc<Interno<T>>,
 }
 
+/// Referencia que no mantiene vivo al embudo: sirve para recuperarlo si alguien aún lo usa.
+pub struct EmbudoDebil<T: Transporte>(std::sync::Weak<Interno<T>>);
+
+impl<T: Transporte> EmbudoDebil<T> {
+    /// El embudo, si alguna operación todavía lo tiene vivo.
+    pub fn recuperar(&self) -> Option<Embudo<T>> {
+        self.0.upgrade().map(|interno| Embudo { interno })
+    }
+}
+
+impl<T: Transporte> Embudo<T> {
+    pub fn debil(&self) -> EmbudoDebil<T> {
+        EmbudoDebil(Arc::downgrade(&self.interno))
+    }
+}
+
 impl<T: Transporte> Clone for Embudo<T> {
     fn clone(&self) -> Self {
         Embudo { interno: Arc::clone(&self.interno) }

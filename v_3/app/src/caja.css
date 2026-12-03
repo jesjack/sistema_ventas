@@ -700,3 +700,4 @@ body,
 .grab__fila[data-error] { background: repeating-linear-gradient(45deg, transparent 0 4px, color-mix(in srgb, var(--nx-danger) 30%, transparent) 4px 8px); }
 .grab__cabezal { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--nx-danger); pointer-events: none; }
 .grab__sobre { position: absolute; top: 1px; transform: translateX(-50%); padding: 0 6px; border-radius: 5px; background: var(--nx-fg); color: var(--nx-bg); font-size: 0.7rem; font-weight: 600; pointer-events: none; white-space: nowrap; z-index: 1; }
+.grab__aviso { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

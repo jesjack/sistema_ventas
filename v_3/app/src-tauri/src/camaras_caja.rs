@@ -5,10 +5,10 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use camaras::dvr::Dvr;
-use camaras::embudo::{Embudo, Prioridad};
+use camaras::embudo::{Embudo, EmbudoDebil, Prioridad};
 use camaras::grabaciones::{self, Bloque, Bloques};
 use camaras::servidor::Servidor;
 use serde::Serialize;
@@ -24,6 +24,9 @@ struct Abierto {
 #[derive(Default)]
 pub struct Camaras {
     abierto: Mutex<Option<Abierto>>,
+    /// Lo soltado: si alguna operación aún lo usa al volver a la vista, se reutiliza. Abrir otro
+    /// chocaría con su candado ("otra ventana…") y, en el mismo proceso, sumaría sus límites.
+    soltado: Mutex<Option<(EmbudoDebil<Dvr>, Weak<Bloques>)>>,
     cancelaciones: Mutex<HashMap<u64, Arc<AtomicBool>>>,
 }
 
@@ -45,8 +48,19 @@ impl Camaras {
     fn tomar(&self, compartida: &Path) -> Result<(Embudo<Dvr>, Arc<Bloques>), String> {
         let mut a = self.abierto.lock().unwrap_or_else(|p| p.into_inner());
         if a.is_none() {
-            let embudo = camaras::dvr::abrir(compartida)?;
-            let bloques = Arc::new(Bloques::nueva(carpeta_bloques(), CONSERVAR)?);
+            let soltado = self.soltado.lock().unwrap_or_else(|p| p.into_inner()).take();
+            let (embudo, bloques) = match soltado {
+                Some((e, b)) => (e.recuperar(), b.upgrade()),
+                None => (None, None),
+            };
+            let embudo = match embudo {
+                Some(e) => e,
+                None => camaras::dvr::abrir(compartida)?,
+            };
+            let bloques = match bloques {
+                Some(b) => b,
+                None => Arc::new(Bloques::nueva(carpeta_bloques(), CONSERVAR)?),
+            };
             *a = Some(Abierto { embudo, bloques });
         }
         let a = a.as_ref().unwrap();
@@ -62,7 +76,9 @@ impl Camaras {
         for c in self.cancelaciones.lock().unwrap_or_else(|p| p.into_inner()).drain() {
             c.1.store(true, Ordering::SeqCst);
         }
-        self.abierto.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(a) = self.abierto.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            *self.soltado.lock().unwrap_or_else(|p| p.into_inner()) = Some((a.embudo.debil(), Arc::downgrade(&a.bloques)));
+        }
     }
 
     /// La bandera de cancelación de una sesión de reproducción (cada salto de la interfaz es otra).

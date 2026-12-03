@@ -60,6 +60,7 @@ function Calendario({ dia, alElegir }: { dia: Date; alElegir: (d: Date) => void 
   const [vista, setVista] = useState(() => new Date(dia.getFullYear(), dia.getMonth(), 1))
   const [mes, setMes] = useState<Mes | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [intento, setIntento] = useState(0)
 
   useEffect(() => {
     let vigente = true
@@ -72,7 +73,7 @@ function Calendario({ dia, alElegir }: { dia: Date; alElegir: (d: Date) => void 
     return () => {
       vigente = false
     }
-  }, [vista])
+  }, [vista, intento])
 
   const casillas = useMemo(() => {
     const huecos = (new Date(vista.getFullYear(), vista.getMonth(), 1).getDay() + 6) % 7
@@ -123,7 +124,18 @@ function Calendario({ dia, alElegir }: { dia: Date; alElegir: (d: Date) => void 
       </div>
       {!mes && !error && <p className="caja__nota">Buscando los días grabados…</p>}
       {mes && mes.fallaron.length > 0 && <p className="caja__nota">No respondió el canal {mes.fallaron.join(', ')}.</p>}
-      {error && <p className="caja__aviso caja__aviso--warning">{error}</p>}
+      {error && <Aviso texto={error} alReintentar={() => setIntento((n) => n + 1)} />}
+    </div>
+  )
+}
+
+function Aviso({ texto, alReintentar }: { texto: string; alReintentar: () => void }) {
+  return (
+    <div className="caja__aviso caja__aviso--warning grab__aviso" role="alert">
+      <span>{texto}</span>
+      <NexButton density="compact" onClick={alReintentar}>
+        Reintentar
+      </NexButton>
     </div>
   )
 }
@@ -233,6 +245,7 @@ export function PanelGrabaciones() {
   const [grande, setGrande] = useState<number | null>(null)
   const [completa, setCompleta] = useState(false)
   const [alto, setAlto] = useState<number | undefined>(undefined)
+  const [intento, setIntento] = useState(0)
   const raiz = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -266,7 +279,7 @@ export function PanelGrabaciones() {
     return () => {
       vigente = false
     }
-  }, [dia, reproductor])
+  }, [dia, reproductor, intento])
 
   // Ocupa el alto que queda en la ventana (o toda la pantalla, en pantalla completa).
   useLayoutEffect(() => {
@@ -413,7 +426,7 @@ export function PanelGrabaciones() {
       </div>
 
       <div className="grab__abajo">
-        {error && <p className="caja__aviso caja__aviso--warning">{error}</p>}
+        {error && <Aviso texto={error} alReintentar={() => setIntento((n) => n + 1)} />}
         {!canales && !error && <p className="caja__nota">Buscando lo grabado ese día…</p>}
         {canales && <LineaDelDia dia={dia} canales={canales} posicion={estado.posicion} alIr={(ms) => reproductor.ir(ms)} />}
       </div>
