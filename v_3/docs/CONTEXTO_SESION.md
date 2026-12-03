@@ -128,26 +128,21 @@ OPCIONAL (atributo apagado por defecto) en la rama de sugerencias, nunca como co
 luego reinicia `npm run tauri dev`). El 2026-11-26 se olvidó borrar `node_modules/.vite` y la app
 siguió sirviendo la versión anterior de NexFluid: parecía que un cambio no funcionaba.
 
-No se instala desde GitHub (es un monorepo que hay que compilar). Pasos:
-
-```bash
-cd ~/nexfluid && git switch jesjack/feat/caja-v3 && npm ci && npm run build:lib
-S=$(mktemp -d); V=~/sistema_ventas_v3/v_3/app/vendor; N=0.9.0-caja.19   # siguiente número (hoy: caja.18)
-for p in foundation core components react; do
-  mkdir -p $S/$p && cp -r packages/$p/{package.json,dist,README.md,LICENSE} $S/$p/
-  (cd $S/$p && node -e "const p=require('./package.json');p.version='$N';require('fs').writeFileSync('package.json',JSON.stringify(p,null,2)+'\n')" && npm pack --pack-destination $V)
-done
-rm $V/*-0.9.0-caja.18.tgz          # el anterior
-cd ~/sistema_ventas_v3/v_3/app && sed -i "s/0.9.0-caja.18.tgz/$N.tgz/g" package.json && npm install && rm -rf node_modules/.vite
-```
+No se instala desde GitHub (es un monorepo que hay que compilar). El script compila la rama
+`jesjack/feat/caja-v3`, empaqueta los CINCO paquetes (foundation, core, components, sheets, react)
+desde una copia temporal con la versión `<base de NexFluid>-caja.N` y los pone en
+`v_3/app/vendor/` (`file:` en `dependencies` + `overrides`, porque se piden entre sí con versión
+exacta). Hoy: **`0.11.1-caja.27`**.
 
 - **Empaquetar SIEMPRE desde una copia temporal.** `npm version` dentro del repo de NexFluid
   (que usa *npm workspaces*) rompió su instalación local una vez; se arregló con `npm ci`.
-- Los paquetes se piden entre sí con versión exacta: por eso `package.json` de la caja tiene
-  `overrides` (`"$@nexfluid/..."`) para foundation, core y components. Cada paquete parcheado
-  va en `dependencies` como `file:vendor/...tgz` y en `overrides`.
-- `@nexfluid/sheets` viene de npm (0.9.0); no se ha modificado.
-- Hecho: `v_3/app/empaquetar_nexfluid.sh`.
+- **2026-12-03: `main` de Chris (0.11.1) mezclado** en sugerencias y caja-v3. Conflicto real
+  solo en el cuello de `liquidCapsule`: quedan los dos arreglos (el suyo, sin NaN con grosor 0;
+  el nuestro, sin hendidura). Lo nuevo de Chris (editor de imágenes, NexFrame inmersivo) la caja
+  no lo usa.
+- Nuevo en la rama de sugerencias (2026-12-03): **`NexToaster` + `nexToast()`** (avisos
+  apilados en una esquina, membrana interactiva, entrada de gota, `icon` libre) y
+  **`NexProvider membraneShadow="box"`** (sombra CSS en vez de `drop-shadow` sobre SVG: ver §11).
 
 ## 6. Cosas aprendidas (para no repetirlas)
 
@@ -426,3 +421,34 @@ las etiquetas en `ultima_etiqueta_N.pbm`, junto a la base.
 **Permisos (portables, sin grupos)**, ya puestos en la PC de la caja (el instalador de la fase 6
 los pondrá): `/etc/udev/rules.d/70-impresoras-caja.rules` con `TAG+="uaccess"` para 1a86:7584
 (tickets) y 3513:0002 (NIIMBOT, `usbmisc` y `tty`). La v2 imprime porque corre con sudo.
+
+## 11. Instalada, actualizaciones y detalles (2026-12-03)
+
+- **La 0.1.1 está instalada en la PC de la caja** (`.deb`, Release `caja-v0.1.1` en GitHub). La
+  base de `/var/lib/sistema-ventas/` es **de PRUEBA** (copia de la de desarrollo): borrarla
+  (`ventas.db`, `tienda.json`, `respaldos/`) antes de `scripts/importacion_final.sh`.
+- **Publicar una versión:** `v_3/app/scripts/publicar_version.sh X.Y.Z "notas"` (sube versión,
+  compila, revisa que el .deb no lleve datos, commit + etiqueta `caja-vX.Y.Z` + push + Release con
+  `.deb` y `.sha256`). El `gh` de esta PC es viejo: no tiene `--verify-tag`.
+- **Instalar una versión:** Desarrollador → Actualización → Buscar / Instalar: baja de la Release,
+  comprueba la suma y corre `pkexec apt-get install` (diálogo de contraseña del sistema; solo el
+  usuario la sabe, es la seguridad buscada). La PC casi nunca tiene internet: se comparte el del
+  celular. `src-tauri/src/actualizador.rs`.
+- **Cuadros negros** al mover el foco entre campos y botones (WebKitGTK, Intel, Wayland): los
+  causa el `filter: drop-shadow` de las membranas SVG. `WEBKIT_DISABLE_DMABUF_RENDERER=1` NO lo
+  arregla. Con `membraneShadow="box"` (por defecto en la caja; casilla en Desarrollador → Aspecto
+  para comparar) no se volvieron a ver. Confirmar con unos días de uso.
+- **Avisos:** `NexToaster` abajo a la izquierda (éxito se va solo, advertencia dura más, error se
+  queda). Los avisos dentro de ventanas (Catálogo, Códigos, formularios) siguen en línea.
+- **Cajón:** la NIIMBOT y la impresora de tickets suelen estar APAGADAS; la NIIMBOT aparece en
+  `/dev/usb/lp*` aunque esté apagada (la alimenta el cable) y se apaga sola cada cierto tiempo.
+  La v2 usaba la NIIMBOT como último recurso para el ticket: la v3 ya no (sin impresora de
+  tickets → error y FALLO AL ABRIR CAJA).
+- **Acceso directo en el escritorio de cada usuario** (también los nuevos):
+  `/etc/xdg/autostart/sistema-de-ventas-escritorio.desktop` corre `caja --preparar-escritorio` al
+  iniciar sesión; lo copia una vez, ejecutable y con `metadata::trusted` (lo exige la extensión de
+  iconos de Zorin y solo la sesión del usuario puede ponerlo). Marca en
+  `~/.local/state/sistema-de-ventas/escritorio-listo`.
+- Pendiente: el botón de actualización con contraseña aún no se ha probado de verdad (será con la
+  0.1.2); subir las ramas de NexFluid; hablar con Chris.
+
