@@ -19,6 +19,8 @@ function useVideoEnVivo(canal: number, activo: boolean, alEstado: (e: Estado) =>
   const video = useRef<HTMLVideoElement | null>(null)
   const [url, setUrl] = useState<string | null>(null)
   const [intento, setIntento] = useState(0)
+  const avisar = useRef(alEstado)
+  avisar.current = alEstado
 
   useEffect(() => {
     if (!activo) return
@@ -39,14 +41,29 @@ function useVideoEnVivo(canal: number, activo: boolean, alEstado: (e: Estado) =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canal, activo, intento])
 
-  // Mantenerse en el borde del vivo: el `<video>` acumula retraso si se le deja.
+  // Cada segundo: ¿avanzó el video? (los eventos `playing`/`waiting` de WebKit no son fiables con
+  // un flujo en vivo). Y mantenerse en el borde: el `<video>` acumula retraso si se le deja.
   useEffect(() => {
+    let anterior = -1
+    let quieto = 0
+    let mostrando = false
     const t = window.setInterval(() => {
       const v = video.current
       if (!v || !v.buffered.length) return
       const borde = v.buffered.end(v.buffered.length - 1)
       if (borde - v.currentTime > RETRASO_MAX_S) v.currentTime = Math.max(0, borde - 0.3)
       if (v.paused && v.readyState >= 2) void v.play().catch(() => {})
+      if (v.currentTime !== anterior) {
+        anterior = v.currentTime
+        quieto = 0
+        if (!mostrando) {
+          mostrando = true
+          avisar.current({ estado: 'video' })
+        }
+      } else if (++quieto >= 3 && mostrando) {
+        mostrando = false
+        avisar.current({ estado: 'conectando' })
+      }
     }, 1000)
     return () => window.clearInterval(t)
   }, [])
@@ -56,8 +73,6 @@ function useVideoEnVivo(canal: number, activo: boolean, alEstado: (e: Estado) =>
       video.current = v
       if (!v) return
       v.autoplay = true
-      v.onplaying = () => alEstado({ estado: 'video' })
-      v.onwaiting = () => alEstado({ estado: 'conectando' })
       // Se cortó (la sesión cayó o el DVR cerró): se vuelve a pedir.
       const caida = () => {
         alEstado({ estado: 'conectando' })
