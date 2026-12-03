@@ -175,6 +175,7 @@ export default function App() {
   const [cobro, setCobro] = useState<string | null>(null)
   // Apertura del cajón y código de autorización (D21, D23).
   const [estadoCaja, setEstadoCaja] = useState<EstadoCaja | null>(null)
+  const [pruebaFrente, setPruebaFrente] = useState<string | null>(null)
   const [pideCodigo, setPideCodigo] = useState<string | null>(null)
   // CÓDIGOS DE CAJA: el modal para administrar la reserva (quien tiene "sin límite").
   const [verCodigos, setVerCodigos] = useState(false)
@@ -752,7 +753,11 @@ export default function App() {
       case 'imprimir_varios_codigos':
         return () => setVerImprimir(true)
       case 'ver_camaras':
-        return 'Llega con las cámaras (fase 5).'
+        // Hasta la fase 5, el visor de la v2 (tarda unos segundos en mostrar su ventana).
+        return () => {
+          setAviso({ tono: 'neutral', texto: 'Abriendo cámaras… (si ya estaban abiertas, busca su ventana).' })
+          invoke('ver_camaras').catch((e) => setAviso({ tono: 'danger', texto: String(e) }))
+        }
       default:
         return `Acción desconocida en esta versión: ${nombre}.`
     }
@@ -1301,6 +1306,19 @@ export default function App() {
                 }
               />
               {escanerDirecto && <p className="caja__nota">Estado: {escanerDirecto.estado}</p>}
+              <div>
+                <NexButton
+                  appearance="outlined"
+                  density="compact"
+                  onClick={() => {
+                    setPruebaFrente('Cambia a otra ventana: en 5 s la caja intenta pasar al frente…')
+                    invoke<string>('probar_al_frente').then(setPruebaFrente, (e) => setPruebaFrente(String(e)))
+                  }}
+                >
+                  Probar pasar al frente (en 5 s)
+                </NexButton>
+              </div>
+              {pruebaFrente && <p className="caja__nota">{pruebaFrente}</p>}
 
               <h3>Aspecto</h3>
               <NexSelect

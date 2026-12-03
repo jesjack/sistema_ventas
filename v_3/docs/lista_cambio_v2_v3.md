@@ -11,7 +11,7 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
 | AUTOCOMPLETADO (catálogo), VER CÓDIGOS, VER VENTAS | Hecho |
 | IMPRIMIR CÓDIGOS | Hecho, probado en la NIIMBOT |
 | IMPRIMIR CÓDIGO DE BARRAS (inactivo en la v2) | Abre la misma pantalla de IMPRIMIR CÓDIGOS |
-| VER CÁMARAS | **Falta** (fase 5) |
+| VER CÁMARAS | Abre el visor de la v2 hasta la fase 5 (falta probarlo) |
 
 ## Bloquea el cambio
 
@@ -30,10 +30,17 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
 
 ## Por decidir con el usuario
 
-- **Cámaras:** ¿esperar a la fase 5 o que VER CÁMARAS abra mientras tanto el `camera_viewer` de la v2?
-- **Botón ABRIR CAJA:** hoy solo lo ve jesjack. Los demás dependen de Intro con el carrito vacío.
-- **Escáner:** al escanear con otra ventana enfrente, la caja lee el código pero no pasa al frente
-  (Wayland). ¿Basta una notificación?
+- **Botón ABRIR CAJA:** hoy solo lo ve jesjack. Los demás dependen de Intro con el carrito vacío. El
+  usuario lo decidirá más adelante (2026-12-02).
+
+## Decidido (2026-12-02)
+
+- **Cámaras:** no se espera a la fase 5. VER CÁMARAS abre el `camera_viewer` de la v2 (comando
+  `ver_camaras`), así que la carpeta `v_2` y su `.venv` deben seguir en la PC. En la instalación, su
+  ruta va en `tienda.json` (`carpeta_v2`). Probar también con la sesión de otro usuario.
+- **Escáner con otra ventana enfrente:** lo ideal es que la caja pase al frente; basta una
+  notificación si no se puede. En prueba: ocultar y mostrar la ventana (`escaner::pasar_al_frente`;
+  botón de prueba en Desarrollador). Si no funciona: una extensión pequeña de GNOME Shell.
 
 ## No bloquea
 

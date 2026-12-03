@@ -38,7 +38,7 @@ const ACCIONES: { valor: string; texto: string }[] = [
   { valor: 'ver_ventas', texto: 'Ver ventas (cambia de pantalla)' },
   { valor: 'imprimir_varios_codigos', texto: 'Imprimir códigos (fase 3)' },
   { valor: 'imprimir_codigo_de_barras', texto: 'Imprimir un código (fase 3)' },
-  { valor: 'ver_camaras', texto: 'Ver cámaras (fase 5)' },
+  { valor: 'ver_camaras', texto: 'Ver cámaras (visor de la v2)' },
   { valor: 'ping', texto: 'Ping (prueba)' },
 ]
 

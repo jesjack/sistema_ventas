@@ -40,6 +40,7 @@ def main() -> None:
         "encabezado": encabezado,
         "logo_hex": logo.hex() if logo else None,
         "qr": {"ancho_bytes": ancho_bytes, "alto": alto, "hex": datos.hex()},
+        "carpeta_v2": str(V2.resolve()),  # VER CÁMARAS abre el visor de la v2 (hasta la fase 5)
     }
     DESTINO.parent.mkdir(parents=True, exist_ok=True)
     DESTINO.write_text(json.dumps(tienda, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

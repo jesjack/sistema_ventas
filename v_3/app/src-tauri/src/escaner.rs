@@ -142,18 +142,51 @@ fn leer(app: &AppHandle, escaner: &Escaner, dispositivo: &mut Device) -> Result<
     Ok(())
 }
 
-/// Manda el código a la vista y pide pasar al frente (en Wayland el sistema puede negarlo y solo
-/// avisar que la caja está lista; para eso también se pide atención).
+/// Manda el código a la vista y pasa la ventana al frente (en otro hilo: no detiene la lectura).
 fn entregar(app: &AppHandle, codigo: String) {
     let _ = app.emit("escaneo", &codigo);
-    if let Some(ventana) = app.get_webview_window("main") {
-        let _ = ventana.unminimize();
-        let _ = ventana.show();
-        let _ = ventana.set_focus();
-        if !ventana.is_focused().unwrap_or(true) {
-            let _ = ventana.request_user_attention(Some(tauri::UserAttentionType::Critical));
-        }
+    let app = app.clone();
+    std::thread::spawn(move || pasar_al_frente(&app));
+}
+
+/// Pasa la caja al frente. Wayland no deja que una ventana ya abierta tome el foco por su cuenta,
+/// pero GNOME sí suele dárselo a una que ACABA DE APARECER (`focus-new-windows` = smart): si pedirlo
+/// no basta, se oculta y se vuelve a mostrar. Si ni así, se pide atención (aviso del sistema).
+/// Devuelve cómo resultó. Espera un poco entre pasos: no llamarla en el hilo principal.
+pub fn pasar_al_frente(app: &AppHandle) -> &'static str {
+    // Dos escaneos seguidos no ocultan la ventana dos veces.
+    static EN_CURSO: AtomicBool = AtomicBool::new(false);
+    let Some(ventana) = app.get_webview_window("main") else { return "No hay ventana." };
+    if ventana.is_focused().unwrap_or(false) {
+        return "Ya estaba al frente.";
     }
+    if EN_CURSO.swap(true, Ordering::AcqRel) {
+        return "Ya se está pasando al frente.";
+    }
+    let pausa = |ms| std::thread::sleep(Duration::from_millis(ms));
+    let enfocada = || ventana.is_focused().unwrap_or(false);
+    let _ = ventana.unminimize();
+    let _ = ventana.show();
+    let _ = ventana.set_focus();
+    pausa(150);
+    let resultado = if enfocada() {
+        "Pasó al frente al pedirlo."
+    } else {
+        let _ = ventana.hide();
+        pausa(60);
+        let _ = ventana.show(); // pase lo que pase, la ventana vuelve a verse
+        let _ = ventana.set_focus();
+        pausa(500);
+        if enfocada() {
+            "Pasó al frente (ocultándose y mostrándose)."
+        } else {
+            let _ = ventana.request_user_attention(Some(tauri::UserAttentionType::Critical));
+            "El sistema no la dejó pasar al frente; se pidió atención."
+        }
+    };
+    EN_CURSO.store(false, Ordering::Release);
+    log::info!("Pasar al frente: {resultado}");
+    resultado
 }
 
 /// Tecla → carácter con la distribución que usa el escáner (EE. UU.: la de fábrica). Los códigos

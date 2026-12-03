@@ -916,6 +916,58 @@ fn crear_boton(estado: tauri::State<'_, Compartido>, etiqueta: String, accion: S
     con_base(&estado, |b| b.crear_boton(&etiqueta, &accion))
 }
 
+/// Prueba de pasar al frente sin el escáner: espera 5 s (para cambiar a otra ventana) y lo intenta.
+#[tauri::command]
+async fn probar_al_frente(app: tauri::AppHandle) -> Result<&'static str, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        escaner::pasar_al_frente(&app)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+// ---- VER CÁMARAS: mientras llega la fase 5, el visor de la v2 ----------------------------------
+
+/// La carpeta `v_2`: `CAJA_V2`, o `carpeta_v2` en `tienda.json`, o `~/sistema_ventas/v_2`.
+fn carpeta_v2(datos: &Path) -> Option<PathBuf> {
+    if let Some(ruta) = std::env::var_os("CAJA_V2") {
+        return Some(ruta.into());
+    }
+    let en_tienda = std::fs::read_to_string(datos.join("tienda.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("carpeta_v2")?.as_str().map(PathBuf::from));
+    en_tienda.or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join("sistema_ventas/v_2")))
+}
+
+/// Abre el `camera_viewer` de la v2 con SU lanzador (entorno limpio y log propios). Sigue abierto
+/// aunque se cierre la caja. Su candado impide dos visores a la vez: así no se pasa del límite de
+/// sesiones del DVR. La v3 no habla con el DVR.
+#[tauri::command]
+async fn ver_camaras(estado: tauri::State<'_, Compartido>) -> Result<(), String> {
+    let v2 = carpeta_v2(&carpeta_datos(&estado)?).ok_or("No se sabe dónde está la v2 (carpeta_v2 en tienda.json).")?;
+    let python = v2.join(".venv/bin/python3");
+    if !python.exists() {
+        return Err(format!("No se encontró el visor de cámaras de la v2 en {}.", v2.display()));
+    }
+    let salida = tauri::async_runtime::spawn_blocking(move || {
+        std::process::Command::new(python)
+            .args(["-c", "from pathlib import Path; from camera_viewer.launcher import launch_detached; launch_detached(Path.cwd())"])
+            .current_dir(&v2)
+            .stdin(std::process::Stdio::null())
+            .output()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("No se pudo abrir el visor de cámaras: {e}"))?;
+    if salida.status.success() {
+        return Ok(());
+    }
+    let error = String::from_utf8_lossy(&salida.stderr);
+    Err(format!("No se pudo abrir el visor de cámaras: {}", error.lines().last().unwrap_or("sin detalle")))
+}
+
 // ---- Permisos por usuario (D21; solo desarrollador) --------------------------------------------
 
 #[tauri::command]
@@ -982,7 +1034,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {
