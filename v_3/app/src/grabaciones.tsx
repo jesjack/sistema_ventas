@@ -8,6 +8,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { NexButton } from '@nexfluid/react'
 import { CANALES, Reproductor, aTexto, deTexto, type CanalDia, type EstadoCanal, type Instantanea } from './reproductor.ts'
 import { LineaDelDia } from './lineaDelDia.tsx'
+import { listen } from '@tauri-apps/api/event'
+import { PanelExportar, fraccion, type Exportacion } from './exportar.tsx'
 
 const DIA_MS = 86_400_000
 const SALTO_MS = 10_000
@@ -17,6 +19,8 @@ const VELOCIDADES = [0.5, 1, 1.5, 2, 4]
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 const SEMANA = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
 const ZOOM_MAX = 8
+/** "Guardar últimos 30 s" (`LAST_SECONDS` de la v2). */
+const ULTIMOS_MS = 30_000
 
 type Mes = { dias: number[]; fallaron: number[] }
 
@@ -49,6 +53,21 @@ const IconoAtras = () => (
 const IconoAdelante = () => (
   <Svg>
     <path d="M12.5 7l5 5-5 5M6 7l5 5-5 5" />
+  </Svg>
+)
+const IconoInicio = () => (
+  <Svg>
+    <path d="M10 5H7v14h3" />
+  </Svg>
+)
+const IconoFin = () => (
+  <Svg>
+    <path d="M14 5h3v14h-3" />
+  </Svg>
+)
+const IconoGuardar = () => (
+  <Svg>
+    <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" />
   </Svg>
 )
 const IconoPantalla = () => (
@@ -247,6 +266,9 @@ export function PanelGrabaciones() {
   const [completa, setCompleta] = useState(false)
   const [alto, setAlto] = useState<number | undefined>(undefined)
   const [intento, setIntento] = useState(0)
+  const [marcas, setMarcas] = useState<{ inicio: number | null; fin: number | null }>({ inicio: null, fin: null })
+  const [exportar, setExportar] = useState<{ inicio: number; fin: number } | null | 'avance'>(null)
+  const [exportacion, setExportacion] = useState<Exportacion | null>(null)
   const raiz = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -281,6 +303,40 @@ export function PanelGrabaciones() {
       vigente = false
     }
   }, [dia, reproductor, intento])
+
+  // La exportación sigue aunque se deje la vista: al volver, se recupera su estado.
+  const leerExportacion = useCallback(() => void invoke<Exportacion | null>('exportar_estado').then(setExportacion), [])
+  useEffect(() => {
+    leerExportacion()
+    const quitar = listen<Exportacion>('exportar-avance', (e) => setExportacion(e.payload))
+    return () => void quitar.then((f) => f())
+  }, [leerExportacion])
+
+  // Otro día: las marcas ya no aplican.
+  useEffect(() => setMarcas({ inicio: null, fin: null }), [dia])
+
+  const marcarInicio = useCallback(() => {
+    const t = Math.round(reproductor.instantanea().posicion / 1000) * 1000
+    setMarcas((m) => ({ inicio: t, fin: m.fin !== null && m.fin > t ? m.fin : null }))
+  }, [reproductor])
+  const marcarFin = useCallback(() => {
+    const t = Math.round(reproductor.instantanea().posicion / 1000) * 1000
+    setMarcas((m) => (m.inicio !== null && t > m.inicio ? { inicio: m.inicio, fin: t } : { inicio: Math.max(dia.getTime(), t - ULTIMOS_MS), fin: t }))
+  }, [reproductor, dia])
+  const guardarClip = useCallback(() => {
+    if (marcas.inicio === null) return
+    const fin = marcas.fin ?? Math.round(reproductor.instantanea().posicion / 1000) * 1000
+    const [a, b] = marcas.inicio < fin ? [marcas.inicio, fin] : [fin, marcas.inicio]
+    if (b - a < 1000) return
+    reproductor.pausar()
+    setExportar({ inicio: a, fin: b })
+  }, [marcas, reproductor])
+  const guardarUltimos = useCallback(() => {
+    const t = Math.round(reproductor.instantanea().posicion / 1000) * 1000
+    reproductor.pausar()
+    setMarcas({ inicio: t - ULTIMOS_MS, fin: t })
+    setExportar({ inicio: t - ULTIMOS_MS, fin: t })
+  }, [reproductor])
 
   // Ocupa el alto que queda en la ventana (o toda la pantalla, en pantalla completa).
   useLayoutEffect(() => {
@@ -322,6 +378,7 @@ export function PanelGrabaciones() {
         e.preventDefault()
         e.stopPropagation()
       }
+      if (exportar !== null) return // con la ventana de guardar abierta, el teclado es suyo
       if (e.key === 'F11') {
         hecho()
         pantallaCompleta()
@@ -332,6 +389,12 @@ export function PanelGrabaciones() {
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         hecho()
         reproductor.mover((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? SALTO_LARGO_MS : SALTO_MS))
+      } else if (e.key === '[') {
+        hecho()
+        marcarInicio()
+      } else if (e.key === ']') {
+        hecho()
+        marcarFin()
       } else if (e.key === 'Escape' && grande !== null) {
         hecho()
         setGrande(null)
@@ -342,7 +405,7 @@ export function PanelGrabaciones() {
     }
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
-  }, [canales, reproductor, pantallaCompleta, grande, completa])
+  }, [canales, reproductor, pantallaCompleta, grande, completa, exportar, marcarInicio, marcarFin])
 
   const fecha = aTexto(estado.posicion)
   return (
@@ -358,6 +421,8 @@ export function PanelGrabaciones() {
           <dd>agrandar un canal</dd>
           <dt>Rueda</dt>
           <dd>acercar la imagen o la línea</dd>
+          <dt>[ ]</dt>
+          <dd>inicio y fin del clip</dd>
           <dt>F11</dt>
           <dd>pantalla completa</dd>
         </dl>
@@ -408,6 +473,30 @@ export function PanelGrabaciones() {
             +
           </NexButton>
         </div>
+        <div className="grab__grupo" role="group" aria-label="Guardar clip">
+          <NexButton density="compact" onClick={marcarInicio} disabled={!canales} iconStart={<IconoInicio />} title="Marcar el inicio del clip aquí ([)">
+            Inicio
+          </NexButton>
+          <NexButton density="compact" onClick={marcarFin} disabled={!canales} iconEnd={<IconoFin />} title="Marcar el fin del clip aquí (])">
+            Fin
+          </NexButton>
+          <NexButton density="compact" onClick={guardarClip} disabled={!canales || marcas.inicio === null} iconStart={<IconoGuardar />}>
+            Guardar clip…
+          </NexButton>
+          <NexButton density="compact" onClick={guardarUltimos} disabled={!canales} title="Los 30 s anteriores a la hora que se ve">
+            Últimos 30 s
+          </NexButton>
+          {marcas.inicio !== null && (
+            <NexButton density="compact" appearance="ghost" onClick={() => setMarcas({ inicio: null, fin: null })} aria-label="Quitar las marcas">
+              ✕
+            </NexButton>
+          )}
+        </div>
+        {exportacion && !exportacion.terminada && exportar === null && (
+          <NexButton density="compact" appearance="ghost" onClick={() => setExportar('avance')} title="Ver el avance">
+            Guardando… {Math.round(fraccion(exportacion) * 100)} %
+          </NexButton>
+        )}
         <NexButton density="compact" appearance="ghost" onClick={pantallaCompleta} iconStart={<IconoPantalla />} title="Pantalla completa (F11)">
           {completa ? 'Salir' : 'Pantalla completa'}
         </NexButton>
@@ -426,8 +515,18 @@ export function PanelGrabaciones() {
       <div className="grab__abajo">
         {error && <Aviso texto={error} alReintentar={() => setIntento((n) => n + 1)} />}
         {!canales && !error && <p className="caja__nota">Buscando lo grabado ese día…</p>}
-        {canales && <LineaDelDia dia={dia} canales={canales} posicion={estado.posicion} alIr={(ms) => reproductor.ir(ms)} />}
+        {canales && <LineaDelDia dia={dia} canales={canales} posicion={estado.posicion} rango={marcas} alIr={(ms) => reproductor.ir(ms)} />}
       </div>
+
+      {exportar !== null && canales && (
+        <PanelExportar
+          rango={exportar === 'avance' ? null : exportar}
+          canales={canales}
+          exportacion={exportacion}
+          alIniciar={leerExportacion}
+          alCerrar={() => setExportar(null)}
+        />
+      )}
     </div>
   )
 }

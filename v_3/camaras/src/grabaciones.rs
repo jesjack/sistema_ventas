@@ -38,8 +38,8 @@ pub struct Tramo {
     pub fin: String,
 }
 
-/// Une los clips seguidos (o separados por un par de segundos) en tramos.
-pub fn tramos(clips: &[Clip]) -> Vec<Tramo> {
+/// Une los clips seguidos (o separados por un par de segundos) en intervalos.
+pub fn juntar(clips: &[Clip]) -> Vec<(NaiveDateTime, NaiveDateTime)> {
     let mut ordenados: Vec<&Clip> = clips.iter().collect();
     ordenados.sort_by_key(|c| c.inicio);
     let mut juntos: Vec<(NaiveDateTime, NaiveDateTime)> = Vec::new();
@@ -49,7 +49,12 @@ pub fn tramos(clips: &[Clip]) -> Vec<Tramo> {
             _ => juntos.push((c.inicio, c.fin)),
         }
     }
-    juntos.into_iter().map(|(i, f)| Tramo { inicio: i.format(FORMATO).to_string(), fin: f.format(FORMATO).to_string() }).collect()
+    juntos
+}
+
+/// Los mismos intervalos, como texto para la interfaz.
+pub fn tramos(clips: &[Clip]) -> Vec<Tramo> {
+    juntar(clips).into_iter().map(|(i, f)| Tramo { inicio: i.format(FORMATO).to_string(), fin: f.format(FORMATO).to_string() }).collect()
 }
 
 #[derive(Debug, Serialize)]

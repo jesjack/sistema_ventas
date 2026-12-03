@@ -20,11 +20,14 @@ export function LineaDelDia({
   dia,
   canales,
   posicion,
+  rango,
   alIr,
 }: {
   dia: Date
   canales: CanalDia[]
   posicion: number
+  /** Las marcas de exportar (sin fin: hasta la hora que se ve). */
+  rango?: { inicio: number | null; fin: number | null }
   alIr: (ms: number) => void
 }) {
   const inicioDia = dia.getTime()
@@ -169,6 +172,15 @@ export function LineaDelDia({
             })}
           </div>
         ))}
+        {rango?.inicio != null &&
+          (() => {
+            const a = Math.max(Math.min(rango.inicio, rango.fin ?? posicion), ventana.inicio)
+            const b = Math.min(Math.max(rango.inicio, rango.fin ?? posicion), ventana.fin)
+            return b > a ? <i className="grab__rango-linea" style={{ left: x(a), width: `${(((b - a) / largo) * 100).toFixed(4)}%` }} /> : null
+          })()}
+        {[rango?.inicio, rango?.fin].map((m, i) =>
+          m != null && m >= ventana.inicio && m <= ventana.fin ? <i key={i} className="grab__marca-clip" data-cual={i ? 'fin' : 'inicio'} style={{ left: x(m) }} /> : null,
+        )}
         {posicion >= ventana.inicio && posicion <= ventana.fin && <i className="grab__cabezal" style={{ left: x(posicion) }} />}
         {sobre !== null && (
           <b className="grab__sobre" style={{ left: x(sobre) }}>

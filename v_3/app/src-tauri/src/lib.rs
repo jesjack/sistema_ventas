@@ -1111,6 +1111,52 @@ fn camaras_cancelar(camaras: tauri::State<'_, camaras_caja::Camaras>, sesion: u6
     camaras.cancelar(sesion);
 }
 
+/// Carpeta por omisión, espacio libre y lo que ocupa cada minuto (para estimar antes de exportar).
+#[tauri::command]
+fn exportar_previa(estado: tauri::State<'_, Compartido>, carpeta: Option<String>) -> Result<camaras_caja::Previa, String> {
+    sesion_desarrollador(&estado)?;
+    Ok(camaras_caja::previa(carpeta))
+}
+
+/// Guarda `[inicio, fin)` de los canales como MP4, uno por canal, en `carpeta`. Avance:
+/// `exportar-avance`; sigue aunque se deje la vista (el DVR queda tomado hasta que termine).
+#[tauri::command]
+fn exportar_clip(
+    app: tauri::AppHandle,
+    estado: tauri::State<'_, Compartido>,
+    canales: Vec<u8>,
+    inicio: String,
+    fin: String,
+    carpeta: String,
+) -> Result<(), String> {
+    sesion_desarrollador(&estado)?;
+    let ex = app.state::<Arc<camaras_caja::Exportador>>().inner().clone();
+    let avisar = app.clone();
+    camaras_caja::exportar(&app.state::<camaras_caja::Camaras>(), ex, &carpeta_compartida(), canales, &inicio, &fin, &carpeta, move |e| {
+        let _ = avisar.emit("exportar-avance", e);
+    })
+}
+
+#[tauri::command]
+fn exportar_estado(ex: tauri::State<'_, Arc<camaras_caja::Exportador>>) -> Option<camaras_caja::Exportacion> {
+    ex.estado()
+}
+
+#[tauri::command]
+fn exportar_cancelar(ex: tauri::State<'_, Arc<camaras_caja::Exportador>>) {
+    ex.cancelar();
+}
+
+/// Abre en el gestor de archivos la carpeta de una exportación.
+#[tauri::command]
+fn abrir_carpeta(ruta: String) -> Result<(), String> {
+    let p = PathBuf::from(&ruta);
+    if !p.is_absolute() || !p.is_dir() {
+        return Err("La carpeta no existe.".into());
+    }
+    std::process::Command::new("xdg-open").arg(&p).spawn().map(|_| ()).map_err(|e| format!("No se pudo abrir la carpeta: {e}"))
+}
+
 /// Al salir de la vista de cámaras: suelta el DVR (otra caja ya puede usarlo).
 #[tauri::command]
 fn camaras_soltar(camaras: tauri::State<'_, camaras_caja::Camaras>) {
@@ -1231,6 +1277,7 @@ pub fn run() {
       escaner::iniciar(app.handle().clone(), lector.clone());
       app.manage(lector);
       app.manage(camaras_caja::Camaras::default());
+      app.manage(Arc::new(camaras_caja::Exportador::default()));
       if cfg!(debug_assertions) {
         app.handle().plugin(
           tauri_plugin_log::Builder::default()
@@ -1240,7 +1287,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

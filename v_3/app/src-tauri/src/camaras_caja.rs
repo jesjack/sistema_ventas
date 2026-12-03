@@ -122,3 +122,124 @@ pub fn bloque(c: &Camaras, compartida: &Path, sesion: u64, canal: u8, inicio: &s
     let url = if bloque.hay_video { servidor.url(&bloque.archivo) } else { String::new() };
     Ok(BloqueListo { bloque, url })
 }
+
+// ---- Exportar ----------------------------------------------------------------------------------
+
+/// El estado de la exportación en curso (o la última): la interfaz lo pide al volver a la vista.
+#[derive(Debug, Clone, Serialize)]
+pub struct Exportacion {
+    pub inicio: String,
+    pub fin: String,
+    pub carpeta: String,
+    pub canales: Vec<camaras::exportar::Canal>,
+    pub terminada: bool,
+}
+
+#[derive(Default)]
+pub struct Exportador {
+    estado: Mutex<Option<Exportacion>>,
+    cancelar: Arc<AtomicBool>,
+}
+
+impl Exportador {
+    pub fn estado(&self) -> Option<Exportacion> {
+        self.estado.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    pub fn cancelar(&self) {
+        self.cancelar.store(true, Ordering::SeqCst);
+    }
+}
+
+/// `~/Vídeos/Cámaras` (la carpeta de videos del usuario, como la v2).
+pub fn carpeta_videos() -> PathBuf {
+    let videos = std::process::Command::new("xdg-user-dir")
+        .arg("VIDEOS")
+        .output()
+        .ok()
+        .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_string())
+        .filter(|s| !s.is_empty() && Path::new(s).is_dir())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Vídeos")))
+        .unwrap_or_else(std::env::temp_dir);
+    videos.join("Cámaras")
+}
+
+#[derive(Serialize)]
+pub struct Previa {
+    pub carpeta: String,
+    /// Bytes libres en el disco de esa carpeta.
+    pub libre: Option<u64>,
+    pub mbps_por_canal: f64,
+}
+
+pub fn previa(carpeta: Option<String>) -> Previa {
+    let carpeta = carpeta.filter(|c| !c.trim().is_empty()).map(PathBuf::from).unwrap_or_else(carpeta_videos);
+    Previa { libre: camaras::exportar::espacio_libre(&carpeta), carpeta: carpeta.display().to_string(), mbps_por_canal: camaras::exportar::MBPS_POR_CANAL }
+}
+
+/// Arranca la exportación en un hilo; el avance va por `aviso` (cada cambio, con el estado entero).
+pub fn exportar(
+    c: &Camaras,
+    ex: Arc<Exportador>,
+    compartida: &Path,
+    canales: Vec<u8>,
+    inicio: &str,
+    fin: &str,
+    carpeta: &str,
+    aviso: impl Fn(&Exportacion) + Send + 'static,
+) -> Result<(), String> {
+    let (desde, hasta) = (grabaciones::fecha_hora(inicio)?, grabaciones::fecha_hora(fin)?);
+    camaras::exportar::validar(&canales, desde, hasta)?;
+    let carpeta = PathBuf::from(carpeta.trim());
+    if !carpeta.is_absolute() {
+        return Err("La carpeta debe ser una ruta completa (que empiece con /).".into());
+    }
+    let embudo = c.embudo(compartida)?;
+    {
+        let mut e = ex.estado.lock().unwrap_or_else(|p| p.into_inner());
+        if e.as_ref().is_some_and(|e| !e.terminada) {
+            return Err("Ya hay una exportación en curso.".into());
+        }
+        *e = Some(Exportacion {
+            inicio: inicio.to_string(),
+            fin: fin.to_string(),
+            carpeta: carpeta.display().to_string(),
+            canales: canales
+                .iter()
+                .map(|&canal| camaras::exportar::Canal {
+                    canal,
+                    fase: camaras::exportar::Fase::EnCola,
+                    hechos: 0,
+                    trozos: 0,
+                    bytes: 0,
+                    segundos: 0,
+                    archivo: None,
+                    aviso: None,
+                    error: None,
+                })
+                .collect(),
+            terminada: false,
+        });
+    }
+    ex.cancelar.store(false, Ordering::SeqCst);
+    std::thread::Builder::new()
+        .name("exportar".into())
+        .spawn(move || {
+            let publicar = |cambio: &dyn Fn(&mut Exportacion)| {
+                let copia = {
+                    let mut e = ex.estado.lock().unwrap_or_else(|p| p.into_inner());
+                    let Some(e) = e.as_mut() else { return };
+                    cambio(e);
+                    e.clone()
+                };
+                aviso(&copia);
+            };
+            camaras::exportar::exportar(&embudo, &canales, desde, hasta, &carpeta, &ex.cancelar, |i, canal| {
+                publicar(&|e| e.canales[i] = canal.clone());
+            });
+            publicar(&|e| e.terminada = true);
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
