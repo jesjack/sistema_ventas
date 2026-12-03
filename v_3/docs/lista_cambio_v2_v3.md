@@ -32,8 +32,10 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
    correr `preparar_carpeta_compartida.sh`, que la abre a todos; si no, solo quien importó escribe.
 5. **Respaldo automático de la base:** hecho (2026-12-03, `nucleo::respaldo`): uno por día en
    `respaldos/` junto a la base (al abrir la caja y tras cada corte), se conservan 30. Queda en la
-   MISMA PC: si el disco falla, se pierde todo; falta decidir una copia fuera (USB, nube). **Falta:**
-   plan para volver a la v2 (qué hacer con las ventas hechas en la v3).
+   MISMA PC: si el disco falla, se pierde todo. Copia fuera de la PC: el usuario no tiene USB ni
+   nube a la mano (2026-12-03); pendiente para cuando la tenga.
+6. **Si algo falla tras el cambio: LIBRETA** (decidido 2026-12-03). No se regresa a la v2, así que no
+   hace falta pasar ventas de la v3 a la v2. La v2 se queda instalada solo por el visor de cámaras.
 
 ## Por decidir con el usuario
 

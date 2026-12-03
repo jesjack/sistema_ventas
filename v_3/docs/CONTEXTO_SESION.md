@@ -270,8 +270,8 @@ su visto bueno es usarla día a día. Por eso, antes del cambio:
 - **Importación final** de la base real justo en el cambio (`reimportar_v2.sh`), con la v2 cerrada.
 - **Hardware REAL por defecto** en la instalación (escáner, ticket, cajón, NIIMBOT): lo simulado es
   solo para desarrollo mientras la v2 sea la oficial.
-- **Regreso a la v2 posible**: conservar el `.desktop` y la base de la v2 intactos; decidir cómo
-  llevar a la v2 las ventas hechas en la v3 si hubiera que regresar.
+- **Si algo falla: libreta** (decidido 2026-12-03), no regreso a la v2. La carpeta de la v2 se queda
+  solo por el visor de cámaras (hasta la fase 5).
 
 ## 9. Fase 2, bloque 1: la pantalla de venta (2026-11-24, revisada con el usuario)
 
