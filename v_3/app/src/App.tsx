@@ -1,7 +1,7 @@
 import { useCallback, useEffect, type CSSProperties, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { NexBadge, NexButton, NexCheckbox, NexCombobox, NexDatePicker, NexInput, NexMorph, NexProvider, NexSegmented, NexSelect, toIsoDate } from '@nexfluid/react'
+import { NexBadge, NexButton, NexCheckbox, NexCombobox, NexDatePicker, NexInput, NexMorph, NexProvider, NexSegmented, NexSelect, NexToaster, dismissNexToast, nexToast, toIsoDate } from '@nexfluid/react'
 import { NexSheets, type Workbook } from '@nexfluid/react/sheets'
 import { ALTO_FILA_HOJA, CARRIL_HOJA, FORMATOS_CARRITO, FORMATOS_VENTAS, IDIOMA_HOJAS, altoHojaCarrito, filasVentasQueCaben, altoHojaVentas, anchosCarrito, anchosVentas, libroDeCarrito, libroDeVentas, medidorDeTexto, type LineaVenta } from './hojas.ts'
 import { useAltoDisponible, useMarcoHoja } from './marcoHoja.ts'
@@ -125,7 +125,17 @@ function cursorAlFinal(e: FocusEvent<HTMLInputElement>) {
   }
 }
 
-type Aviso = { tono: 'success' | 'warning' | 'danger' | 'neutral'; texto: string }
+type VersionNueva = { version: string; notas: string; fecha: string }
+type EstadoActualizacion =
+  | { paso: 'quieto' | 'buscando' }
+  | { paso: 'al-dia'; actual: string }
+  | { paso: 'hay'; actual: string; nueva: VersionNueva }
+  | { paso: 'instalando'; nueva: VersionNueva }
+  | { paso: 'instalada'; version: string }
+  | { paso: 'error'; texto: string }
+type Aviso = { tono: 'success' | 'warning' | 'danger' | 'neutral'; texto: string; id?: string }
+/** Los avisos del formulario de captura se reemplazan entre sí y se quitan al agregar al carrito. */
+const AVISO_FORMULARIO = 'caja-formulario'
 
 const TEMAS = ['editorial-light', 'editorial-dark', 'pulse-light', 'pulse-dark', 'monochrome-ink', 'chromatic-fluid']
 const MOVIMIENTOS: NexMotion[] = ['none', 'subtle', 'fluid', 'elastic']
@@ -171,11 +181,17 @@ export default function App() {
   const [fechas, setFechas] = useState<string[]>([])
   const [fecha, setFecha] = useState<string | null>(null)
   const [lineasVenta, setLineasVenta] = useState<LineaVenta[]>([])
-  const [aviso, setAviso] = useState<Aviso | null>(null)
+  // Los avisos son notificaciones de NexFluid (NexToaster, abajo a la izquierda): las de éxito se van
+  // solas, las advertencias duran más y los errores se quedan hasta cerrarlos.
+  const setAviso = useCallback((a: Aviso | null) => {
+    if (!a) return dismissNexToast(AVISO_FORMULARIO)
+    nexToast({ id: a.id, tone: a.tono, title: a.texto })
+  }, [])
   const [cobro, setCobro] = useState<string | null>(null)
   // Apertura del cajón y código de autorización (D21, D23).
   const [estadoCaja, setEstadoCaja] = useState<EstadoCaja | null>(null)
   const [pruebaFrente, setPruebaFrente] = useState<string | null>(null)
+  const [actualizacion, setActualizacion] = useState<EstadoActualizacion>({ paso: 'quieto' })
   const [pideCodigo, setPideCodigo] = useState<string | null>(null)
   // CÓDIGOS DE CAJA: el modal para administrar la reserva (quien tiene "sin límite").
   const [verCodigos, setVerCodigos] = useState(false)
@@ -369,18 +385,18 @@ export default function App() {
     const valorPrecio = leerNumero(precio)
     const valorCantidad = Number.parseInt(cantidad, 10)
     if (!nombre) {
-      setAviso({ tono: 'warning', texto: 'Falta el producto.' })
+      setAviso({ tono: 'warning', texto: 'Falta el producto.', id: AVISO_FORMULARIO })
       enfocarProducto()
       return
     }
     // Como la v2 y el núcleo: cualquier número distinto de cero (también negativo).
     if (!Number.isFinite(valorPrecio) || valorPrecio === 0) {
-      setAviso({ tono: 'warning', texto: 'Falta el precio, o no es un número.' })
+      setAviso({ tono: 'warning', texto: 'Falta el precio, o no es un número.', id: AVISO_FORMULARIO })
       refPrecio.current?.focus()
       return
     }
     if (!(valorCantidad > 0)) {
-      setAviso({ tono: 'warning', texto: 'La cantidad debe ser un número mayor que cero.' })
+      setAviso({ tono: 'warning', texto: 'La cantidad debe ser un número mayor que cero.', id: AVISO_FORMULARIO })
       return
     }
     agregar(nombre, valorPrecio, valorCantidad)
@@ -1076,11 +1092,7 @@ export default function App() {
 
 
 
-          {aviso && (
-            <p className={`caja__aviso caja__aviso--${aviso.tono}`} role="status">
-              {aviso.texto}
-            </p>
-          )}
+          <NexToaster placement="bottom-start" closeLabel="Cerrar aviso" />
 
           {/* El corte con el que empieza el día: mientras nadie lo verifique, se avisa con su botón. */}
           {vista === 'carrito' && corteHoy && !corteHoy.verificacion && (
@@ -1319,6 +1331,63 @@ export default function App() {
                 </NexButton>
               </div>
               {pruebaFrente && <p className="caja__nota">{pruebaFrente}</p>}
+
+              <h3>Actualización</h3>
+              <p className="caja__nota">
+                Busca una versión nueva en GitHub (hace falta internet: conecta el celular). Para
+                instalarla, el sistema pide la contraseña de administrador.
+              </p>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <NexButton
+                  disabled={actualizacion.paso === 'buscando' || actualizacion.paso === 'instalando'}
+                  onClick={() => {
+                    setActualizacion({ paso: 'buscando' })
+                    invoke<{ actual: string; nueva: VersionNueva | null }>('buscar_actualizacion').then(
+                      (b) => setActualizacion(b.nueva ? { paso: 'hay', actual: b.actual, nueva: b.nueva } : { paso: 'al-dia', actual: b.actual }),
+                      (e) => setActualizacion({ paso: 'error', texto: String(e) }),
+                    )
+                  }}
+                >
+                  {actualizacion.paso === 'buscando' ? 'Buscando…' : 'Buscar actualización'}
+                </NexButton>
+                {actualizacion.paso === 'hay' && (
+                  <NexButton
+                    appearance="filled"
+                    onClick={() => {
+                      const nueva = actualizacion.nueva
+                      setActualizacion({ paso: 'instalando', nueva })
+                      invoke<string>('instalar_actualizacion', { version: nueva.version }).then(
+                        (version) => setActualizacion({ paso: 'instalada', version }),
+                        (e) => setActualizacion({ paso: 'error', texto: String(e) }),
+                      )
+                    }}
+                  >
+                    Instalar la {actualizacion.nueva.version}
+                  </NexButton>
+                )}
+                {actualizacion.paso === 'instalada' && (
+                  <NexButton appearance="filled" onClick={() => void invoke('reiniciar_caja')}>
+                    Reiniciar la caja
+                  </NexButton>
+                )}
+              </div>
+              {actualizacion.paso === 'al-dia' && <p className="caja__nota">Ya tienes la versión más nueva ({actualizacion.actual}).</p>}
+              {actualizacion.paso === 'hay' && (
+                <div className="caja__nota">
+                  <p>
+                    Tienes la {actualizacion.actual}; hay una nueva: <strong>{actualizacion.nueva.version}</strong>
+                    {actualizacion.nueva.fecha && ` (${actualizacion.nueva.fecha})`}.
+                  </p>
+                  {actualizacion.nueva.notas && <p style={{ whiteSpace: 'pre-line' }}>{actualizacion.nueva.notas}</p>}
+                </div>
+              )}
+              {actualizacion.paso === 'instalando' && (
+                <p className="caja__nota">Descargando e instalando la {actualizacion.nueva.version}… escribe la contraseña cuando el sistema la pida.</p>
+              )}
+              {actualizacion.paso === 'instalada' && (
+                <p className="caja__nota">Quedó instalada la {actualizacion.version}. Reinicia la caja para usarla.</p>
+              )}
+              {actualizacion.paso === 'error' && <p className="caja__aviso caja__aviso--warning" role="alert">{actualizacion.texto}</p>}
 
               <h3>Aspecto</h3>
               <NexSelect

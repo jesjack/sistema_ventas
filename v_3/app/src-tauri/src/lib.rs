@@ -8,6 +8,7 @@
 //! (una sola carpeta para todos los usuarios de la PC). **Nunca abre una base de la v2:** ni la ruta real
 //! (`v_2/share/ventas.db`) ni ninguna otra con su esquema (el núcleo se niega a migrarla).
 
+mod actualizador;
 mod escaner;
 #[cfg(unix)]
 mod escritorio;
@@ -998,6 +999,40 @@ async fn probar_al_frente(app: tauri::AppHandle) -> Result<&'static str, String>
     .map_err(|e| e.to_string())
 }
 
+// ---- Actualizar desde las Releases de GitHub (ver `actualizador`) -------------------------------
+
+#[tauri::command]
+async fn buscar_actualizacion(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>) -> Result<actualizador::Busqueda, String> {
+    sesion_desarrollador(&estado)?;
+    let actual = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || actualizador::buscar(&actual)).await.map_err(|e| e.to_string())?
+}
+
+/// Vuelve a buscar (no se fía de direcciones que vengan de la interfaz) e instala esa versión.
+#[tauri::command]
+async fn instalar_actualizacion(app: tauri::AppHandle, estado: tauri::State<'_, Compartido>, version: String) -> Result<String, String> {
+    sesion_desarrollador(&estado)?;
+    if cfg!(debug_assertions) {
+        return Err("Esta es la versión de desarrollo: la actualización sólo se instala desde la caja instalada.".into());
+    }
+    let actual = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let nueva = actualizador::buscar(&actual)?.nueva.ok_or("Ya no hay una versión más nueva que instalar.")?;
+        if nueva.version != version {
+            return Err(format!("En GitHub ahora la más nueva es la {}: vuelve a buscar.", nueva.version));
+        }
+        actualizador::instalar(&nueva)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Tras instalar: cierra y vuelve a abrir la caja con el programa nuevo.
+#[tauri::command]
+fn reiniciar_caja(app: tauri::AppHandle) {
+    app.restart();
+}
+
 // ---- VER CÁMARAS: mientras llega la fase 5, el visor de la v2 ----------------------------------
 
 /// La carpeta `v_2`: `CAJA_V2`, o `carpeta_v2` en `tienda.json`, o `~/sistema_ventas/v_2`.
@@ -1120,7 +1155,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {
