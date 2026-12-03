@@ -13,6 +13,15 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
 | IMPRIMIR CÓDIGO DE BARRAS (inactivo en la v2) | Abre la misma pantalla de IMPRIMIR CÓDIGOS |
 | VER CÁMARAS | Abre el visor de la v2 hasta la fase 5 (probado 2026-12-03) |
 
+## El día del cambio
+
+`v_3/app/scripts/cambio_v2_a_v3.sh`, como tu usuario y con la v2 y la caja cerradas en todos los
+usuarios: aparta la base de prueba de `/var/lib/sistema-ventas` (a `datos/prueba-instalada-*`),
+importa desde la v2 conservando la configuración de la caja INSTALADA (permisos, botones, códigos
+de caja), quita el acceso directo de la v2 de todos los escritorios y de `/etc/skel`, y las reglas
+udev viejas. Ensayado el 2026-12-03 en otra carpeta (`CAJA_ENSAYO=1`): 261 ventas, permisos
+idénticos, archivos 666.
+
 ## Bloquea el cambio
 
 1. **Una sola base para todos los usuarios de la PC.** Hecho en código (2026-12-03): instalada, la

@@ -18,7 +18,9 @@ set -euo pipefail
 APP="$(cd "$(dirname "$0")/.." && pwd)"
 CARPETA="${CAJA_CARPETA:-/var/lib/sistema-ventas}"
 BASE="$CARPETA/ventas.db"
-CONSERVAR="$APP/datos/ventas_v3.db"
+# De dónde se conservan permisos, botones, códigos de caja y correcciones: la base de la v3 que se
+# venía usando. `cambio_v2_a_v3.sh` pasa la que estaba instalada en la carpeta compartida.
+CONSERVAR="${CAJA_CONSERVAR:-$APP/datos/ventas_v3.db}"
 COPIA="$APP/datos/ventas_copia.db"
 
 falla() { echo "ALTO: $*" >&2; exit 1; }
