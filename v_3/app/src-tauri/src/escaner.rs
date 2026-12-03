@@ -6,9 +6,9 @@
 //! Cada código (hasta Intro) se manda a la vista como el evento `escaneo` y la ventana pide pasar
 //! al frente.
 //!
-//! Mientras la v2 siga siendo la oficial en la misma PC, esto va APAGADO por defecto (tomarlo en
-//! exclusiva dejaría a la v2 sin escáner); se enciende desde Desarrollador o con
-//! `CAJA_ESCANER_DIRECTO=1`. Sin permiso o sin escáner, la caja sigue con la detección por ritmo de
+//! ENCENDIDO en la versión instalada; APAGADO en desarrollo (tomarlo en exclusiva dejaría a la v2 sin
+//! escáner mientras sea la oficial). Se cambia desde Desarrollador o con `CAJA_ESCANER_DIRECTO=1`/`0`
+//! (ver `hardware_real`). Sin permiso o sin escáner, la caja sigue con la detección por ritmo de
 //! tecleo (`escaner.ts`), que solo funciona con la caja al frente.
 
 use std::os::fd::AsRawFd;
@@ -57,9 +57,7 @@ impl Escaner {
 /// Arranca el hilo que vigila el escáner. Mientras esté apagado no abre nada; encendido, lo busca
 /// (cada 3 s si no está), lo toma en exclusiva y lee códigos. Al apagarlo, lo suelta.
 pub fn iniciar(app: AppHandle, escaner: Arc<Escaner>) {
-    if std::env::var("CAJA_ESCANER_DIRECTO").is_ok_and(|v| v == "1") {
-        escaner.activar(true);
-    }
+    escaner.activar(crate::hardware_real("CAJA_ESCANER_DIRECTO"));
     escaner.poner_estado("apagado");
     std::thread::spawn(move || loop {
         if !escaner.activo.load(Ordering::Relaxed) {

@@ -1,10 +1,10 @@
 //! La impresora de tickets (y el cajón, que se abre a través de ella), como la v2
 //! (`v_2/hardware/ticket_printer.py`). Los bytes los arma `nucleo::ticket`; aquí se escriben.
 //!
-//! SIMULADA POR DEFECTO mientras la v2 sea la oficial en la misma PC: si la v3 imprimiera de verdad
-//! durante la prueba en paralelo, cada venta repetida sacaría un ticket de más y abriría el cajón.
-//! Simulada, guarda el último ticket en `ultimo_ticket.bin` (junto a la base) para revisarlo. Se
-//! enciende desde Desarrollador o con `CAJA_HARDWARE=1`.
+//! REAL en la versión instalada; SIMULADA en desarrollo (si la v3 de desarrollo imprimiera de verdad,
+//! cada venta de prueba sacaría un ticket y abriría el cajón). Simulada, guarda el último ticket en
+//! `ultimo_ticket.bin` (junto a la base) para revisarlo. Se cambia desde Desarrollador o con
+//! `CAJA_HARDWARE=1`/`0` (ver `hardware_real`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,9 +35,7 @@ pub struct EstadoImpresora {
 impl Impresora {
     pub fn nueva() -> Self {
         let i = Self::default();
-        if std::env::var("CAJA_HARDWARE").is_ok_and(|v| v == "1") {
-            i.real.store(true, Ordering::Relaxed);
-        }
+        i.real.store(crate::hardware_real("CAJA_HARDWARE"), Ordering::Relaxed);
         i.poner_estado(if i.es_real() { "real (aún sin imprimir)" } else { "simulada: los tickets se guardan en ultimo_ticket.bin" });
         i
     }

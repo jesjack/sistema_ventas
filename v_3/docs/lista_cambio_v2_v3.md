@@ -21,8 +21,9 @@ el `.desktop` de una vez; Nancy y la empleada no hacen pruebas.
    puede escribir. La prepara `scripts/preparar_carpeta_compartida.sh` (sudo). Un usuario nuevo
    recibe los permisos de la fila DEFAULT (nunca "Desarrollador"). **Falta:** probarlo con la
    sesión de otro usuario, con la versión instalada.
-2. **Hardware real por defecto en la instalación.** Escáner, tickets y cajón, y NIIMBOT arrancan
-   simulados o apagados en cada inicio; el interruptor de Desarrollador no se guarda.
+2. **Hardware real por defecto en la instalación.** Hecho (2026-12-03, `hardware_real`): la versión
+   instalada arranca con escáner directo, tickets y cajón, y NIIMBOT reales; en desarrollo, todo
+   simulado. `CAJA_HARDWARE`, `CAJA_ETIQUETADORA` y `CAJA_ESCANER_DIRECTO` (1/0) mandan sobre eso.
 3. **Instalador (fase 6):** `.deb` con dependencias, reglas udev, carpeta compartida, `tienda.json` y
    `.desktop`. Probarlo con la sesión de otro usuario, no solo la de jesjack.
 4. **Importación final** con la v2 cerrada. `reimportar_v2.sh` trabaja con las rutas de desarrollo y

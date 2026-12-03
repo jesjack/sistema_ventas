@@ -159,6 +159,17 @@ fn revisar_permisos(_ruta: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// ¿Arranca el hardware real (impresora y cajón, NIIMBOT, escáner directo)? La variable `var` manda
+/// si vale "1" (real) o "0" (simulado); si no: real en la versión INSTALADA y simulado en desarrollo,
+/// para no estorbar a la v2 mientras sea la oficial en esta PC. Desarrollador lo cambia en marcha.
+pub(crate) fn hardware_real(var: &str) -> bool {
+    match std::env::var(var).as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => !cfg!(debug_assertions),
+    }
+}
+
 /// ¿Es la base real de la v2? Mientras la v2 esté en producción, la v3 no la toca.
 fn es_base_de_la_v2(ruta: &Path) -> bool {
     let ruta = ruta.canonicalize().unwrap_or_else(|_| ruta.to_path_buf());

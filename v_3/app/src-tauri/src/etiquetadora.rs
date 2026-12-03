@@ -2,9 +2,9 @@
 //! `nucleo::etiqueta`; aquí va el puerto serie (`/dev/ttyACM*` de la NIIMBOT, 115200, crudo, como
 //! `niimprint`) y una impresión a la vez.
 //!
-//! SIMULADA POR DEFECTO mientras la v2 sea la oficial (mismo motivo que la impresora de tickets):
-//! las etiquetas se guardan como imagen (`ultima_etiqueta_N.pbm`, junto a la base). Se enciende
-//! desde Desarrollador o con `CAJA_ETIQUETADORA=1`.
+//! REAL en la versión instalada; SIMULADA en desarrollo (mismo motivo que la impresora de tickets):
+//! las etiquetas se guardan como imagen (`ultima_etiqueta_N.pbm`, junto a la base). Se cambia desde
+//! Desarrollador o con `CAJA_ETIQUETADORA=1`/`0` (ver `hardware_real`).
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -37,9 +37,7 @@ const SIMULADA: &str = "simulada: las etiquetas se guardan como ultima_etiqueta_
 impl Etiquetadora {
     pub fn nueva() -> Self {
         let e = Self::default();
-        if std::env::var("CAJA_ETIQUETADORA").is_ok_and(|v| v == "1") {
-            e.real.store(true, Ordering::Relaxed);
-        }
+        e.real.store(crate::hardware_real("CAJA_ETIQUETADORA"), Ordering::Relaxed);
         e.poner_estado(if e.es_real() { "real (aún sin imprimir)" } else { SIMULADA });
         e
     }
