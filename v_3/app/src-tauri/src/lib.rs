@@ -713,9 +713,9 @@ fn verificar_corte(estado: tauri::State<'_, Compartido>, corte_id: i64, contado:
         let hoy = Momento::ahora();
         let corte = b.corte_de_hoy(&hoy.fecha).map_err(|e| e.to_string())?.filter(|c| c.id == corte_id).ok_or("Ese corte ya no es el de hoy.")?;
         let contado = if contado.trim().is_empty() {
-            corte.total
+            corte.esperado
         } else {
-            nucleo::leer_monto(&contado).ok_or("Escribe cuánto hay de cambio en la caja, por ejemplo 1030 o 1,030.50.")?
+            nucleo::leer_monto(&contado).ok_or("Escribe cuánto dinero hay en la caja, por ejemplo 1030 o 1,030.50.")?
         };
         b.verificar_corte(corte_id, contado, &hoy, Some(sesion.id)).map_err(|e| e.to_string())
     })

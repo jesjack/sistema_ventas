@@ -80,7 +80,11 @@ interface EstadoCaja {
     hora: string
     total: number
     usuario: string | null
-    verificacion: { en: string; contado: number; usuario: string | null } | null
+    verificacion: { en: string; esperado: number; contado: number; usuario: string | null } | null
+    /** Ventas en efectivo después del corte, lo que suman y cambio + eso (lo que debe haber). */
+    ventas_despues: number
+    efectivo_despues: number
+    esperado: number
   } | null
 }
 
@@ -658,22 +662,28 @@ export default function App() {
                 {/* El panel se monta en <body>, fuera del NexProvider de la caja: se repite la forma. */}
                 <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   <div className="caja__cobro">
-                    <p className="caja__cobro-total">Cambio esperado: {dinero(corteHoy.total)}</p>
+                    <p className="caja__cobro-total">Debe haber: {dinero(corteHoy.esperado)}</p>
+                    {corteHoy.ventas_despues > 0 && (
+                      <p className="caja__nota">
+                        Cambio del corte {dinero(corteHoy.total)} + {dinero(corteHoy.efectivo_despues)} de{' '}
+                        {corteHoy.ventas_despues === 1 ? '1 venta' : `${corteHoy.ventas_despues} ventas`} en efectivo después del corte.
+                      </p>
+                    )}
                     <p className="caja__nota">
-                      Corte {corteHoy.usuario ? `de ${corteHoy.usuario}, ` : ''}del {corteHoy.fecha} a las {corteHoy.hora.slice(0, 5)}. Cuenta el
-                      cambio de la caja (puedes abrirla con tu apertura del día) y di si cuadra. El desglose está al inicio de VENTAS REALIZADAS.
+                      Corte {corteHoy.usuario ? `de ${corteHoy.usuario}, ` : ''}del {corteHoy.fecha} a las {corteHoy.hora.slice(0, 5)}. Cuenta todo
+                      el dinero de la caja (puedes abrirla una vez sin código para contar) y di si cuadra. El desglose está en VENTAS REALIZADAS.
                     </p>
                     {verificando?.noCuadra ? (
                       <>
                         <NexInput
                           ref={refContado}
-                          label="¿Cuánto hay de cambio en la caja?"
+                          label="¿Cuánto dinero hay en la caja?"
                           description={
                             Number.isFinite(contadoVerificacion)
-                              ? contadoVerificacion < corteHoy.total
-                                ? `Faltan ${dinero(corteHoy.total - contadoVerificacion)}`
-                                : contadoVerificacion > corteHoy.total
-                                  ? `Sobran ${dinero(contadoVerificacion - corteHoy.total)}`
+                              ? contadoVerificacion < corteHoy.esperado
+                                ? `Faltan ${dinero(corteHoy.esperado - contadoVerificacion)}`
+                                : contadoVerificacion > corteHoy.esperado
+                                  ? `Sobran ${dinero(contadoVerificacion - corteHoy.esperado)}`
                                   : 'Cuadra'
                               : 'Intro guarda · Escape cierra'
                           }
@@ -1108,7 +1118,8 @@ export default function App() {
           {vista === 'carrito' && corteHoy && !corteHoy.verificacion && (
             <div className="caja__verificar">
               <span>
-                Cambio esperado en la caja: <strong>{dinero(corteHoy.total)}</strong> · corte
+                Debe haber en la caja: <strong>{dinero(corteHoy.esperado)}</strong>
+                {corteHoy.ventas_despues > 0 ? ` (cambio ${dinero(corteHoy.total)} + ventas ${dinero(corteHoy.efectivo_despues)})` : ''} · corte
                 {corteHoy.usuario ? ` de ${corteHoy.usuario}` : ''} del {corteHoy.fecha} a las {corteHoy.hora.slice(0, 5)}, sin verificar
               </span>
               <NexMorph open={verificando !== null} onOpenChange={(abierto) => !abierto && cerrarVerificacion()}>
@@ -1125,7 +1136,7 @@ export default function App() {
             <p className="caja__nota">
               Corte del {corteHoy.fecha} verificado
               {corteHoy.verificacion.usuario ? ` por ${corteHoy.verificacion.usuario}` : ''} el {corteHoy.verificacion.en}: se contaron{' '}
-              {dinero(corteHoy.verificacion.contado)} de {dinero(corteHoy.total)}.
+              {dinero(corteHoy.verificacion.contado)} de {dinero(corteHoy.verificacion.esperado)}.
             </p>
           )}
 

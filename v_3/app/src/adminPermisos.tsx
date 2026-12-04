@@ -20,7 +20,7 @@ interface UsuarioPermisos {
 
 const PERMISOS = [
   { clave: 'abrir_caja_sin_limite', texto: 'Encargada', nota: '("abrir caja sin límite") abre el cajón cuando quiera, administra los códigos de caja y ve las ventas de otros días.' },
-  { clave: 'empleada', texto: 'Empleada', nota: 'abre el cajón para contar el dinero al empezar el día y tras cada corte (una vez, antes de la siguiente venta); si no, con código.' },
+  { clave: 'empleada', texto: 'Empleada', nota: 'abre el cajón sin código para contar el dinero: una vez por cada corte sin verificar, y al empezar el día antes de vender; si no, con código.' },
   { clave: 'desarrollador', texto: 'Desarrollador', nota: 'administra botones, permisos y configuración, y ve las ventas de otros días.' },
 ]
 

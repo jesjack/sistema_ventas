@@ -231,7 +231,7 @@ La app abre `datos/ventas_v3.db` en desarrollo (ver `app/README.md`).
 
 **Turno y permisos (`nucleo/src/caja.rs`):** `tomar_turno` / `turno_vigente` (D8); permisos por
 usuario `desarrollador`, `abrir_caja_sin_limite`, `empleada` (D21); `como_abrir` → `Permiso`,
-`VentanaDiaria` (empleada, una vez al día antes de la primera venta, y otra vez tras cada corte antes de la siguiente venta; desde 2026-12-03) o `Codigo` (también sin
+`VentanaDiaria` (empleada, una vez al día antes de la primera venta, y otra vez tras cada corte antes de la siguiente venta; y una vez por cada corte sin verificar aunque ya se haya vendido: desde 2026-12-03) o `Codigo` (también sin
 permisos, D23); `registrar_apertura` deja el evento "APERTURA DE CAJA" y su fila en
 `aperturas_caja` (llamarla SOLO cuando el cajón ya se abrió, como la v2); código de un solo uso
 como SHA-256 con sal (`poner_codigo` solo con "sin límite"; `usar_codigo` lo bloquea).
@@ -465,3 +465,9 @@ decisiones y trampas en [`camaras_v3.md`](camaras_v3.md) §5. Crate `v_3/camaras
 transporte, informe, grabaciones, exportar, vivo, servidor local); en la caja
 `src-tauri/src/camaras_caja.rs`. El .deb ahora depende de `ffmpeg` y GStreamer (bad, libav).
 Pendiente: reversa, abrirla al personal y que VER CÁMARAS use la v3, y luego retirar la v2.
+
+**Verificar el corte con ventas de por medio (2026-12-03).** Si se vende en efectivo antes de que la
+empleada verifique el corte, lo esperado es el cambio del corte + ese efectivo (las de tarjeta no
+cuentan); el detalle del evento lo desglosa ("…+ $350.00 de 2 ventas en efectivo hechas antes de
+verificar"). Verificar no mueve dinero ni oculta ventas: solo deja constancia. Un corte nuevo reemplaza
+a uno sin verificar y su evento dice "El corte de las HH:MM quedó sin verificar.".

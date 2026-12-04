@@ -34,14 +34,22 @@ pub struct CorteDelDia {
     pub id: i64,
     pub fecha: String,
     pub hora: String,
+    /// El cambio que se dejó en la caja.
     pub total: f64,
     pub usuario: Option<String>,
     pub verificacion: Option<Verificacion>,
+    /// Ventas en efectivo después del corte (las de tarjeta no entran al cajón) y cuánto suman.
+    pub ventas_despues: i64,
+    pub efectivo_despues: f64,
+    /// Lo que debe haber ahora en la caja: el cambio más ese efectivo.
+    pub esperado: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Verificacion {
     pub en: String,
+    /// Lo que debía haber al verificar (cambio + efectivo vendido antes de verificar).
+    pub esperado: f64,
     pub contado: f64,
     pub usuario: Option<String>,
 }
@@ -163,11 +171,19 @@ impl Base {
     /// Corte de caja: deja un evento "CORTE DE CAJA" con el resumen del cambio, y desde aquí la
     /// tabla del día empieza con `cambio` (lo que se dejó en la caja). Las piezas con cantidad 0
     /// no se guardan. Devuelve el id del corte.
+    ///
+    /// Un corte nuevo reemplaza al anterior aunque nadie lo haya verificado; en ese caso el evento lo
+    /// dice, para que se note en VENTAS REALIZADAS.
     pub fn registrar_corte(&mut self, cambio: &[PiezaCambio], momento: &Momento, sesion_id: Option<i64>) -> Result<i64, ErrorBase> {
+        let mut detalle = format!("Cambio en caja: {}", resumen_del_cambio(cambio));
+        if let Some(c) = self.corte_de_hoy(&momento.fecha)?.filter(|c| c.verificacion.is_none()) {
+            let cuando = if c.fecha == momento.fecha { format!("de las {}", &c.hora[..5.min(c.hora.len())]) } else { format!("del {} a las {}", c.fecha, &c.hora[..5.min(c.hora.len())]) };
+            detalle.push_str(&format!(". El corte {cuando} quedó sin verificar."));
+        }
         let tx = self.con.transaction()?;
         tx.execute(
             "INSERT INTO eventos_especiales (fecha, hora, evento, detalle, sesion_id) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![momento.fecha, momento.hora, EVENTO_CORTE, format!("Cambio en caja: {}", resumen_del_cambio(cambio)), sesion_id],
+            params![momento.fecha, momento.hora, EVENTO_CORTE, detalle, sesion_id],
         )?;
         // Todo lo que ya existe (incluido el evento de arriba) queda antes del corte.
         tx.execute(
@@ -285,6 +301,16 @@ impl Base {
         Ok(Some(CorteListo { id, total: self.total_del_corte(id)?, fecha, hora }))
     }
 
+    /// Ventas en efectivo después de un corte: cuántas y cuánto suman (lo que entró al cajón).
+    fn efectivo_despues_del_corte(&self, corte_id: i64) -> Result<(i64, f64), ErrorBase> {
+        Ok(self.con.query_row(
+            "SELECT count(*), COALESCE(SUM(total), 0) FROM ventas
+             WHERE id > (SELECT ultima_venta_id FROM cortes_caja WHERE id = ?1) AND metodo_pago = 'efectivo'",
+            params![corte_id],
+            |f| Ok((f.get(0)?, f.get(1)?)),
+        )?)
+    }
+
     fn total_del_corte(&self, corte_id: i64) -> Result<f64, ErrorBase> {
         Ok(self.con.query_row(
             "SELECT COALESCE(SUM(denominacion * cantidad), 0) FROM cortes_caja_cambio WHERE corte_id = ?1",
@@ -334,20 +360,26 @@ impl Base {
         let verificacion = self
             .con
             .query_row(
-                "SELECT v.fecha || ' ' || v.hora, v.contado, u.nombre_usuario FROM verificaciones_corte v
+                "SELECT v.fecha || ' ' || v.hora, v.esperado, v.contado, u.nombre_usuario FROM verificaciones_corte v
                  LEFT JOIN sesiones_sistema s ON s.id = v.sesion_id LEFT JOIN usuarios_sistema u ON u.id = s.usuario_id
                  WHERE v.corte_id = ?1 ORDER BY v.id DESC LIMIT 1",
                 params![id],
-                |f| Ok(Verificacion { en: f.get(0)?, contado: f.get(1)?, usuario: f.get(2)? }),
+                |f| Ok(Verificacion { en: f.get(0)?, esperado: f.get(1)?, contado: f.get(2)?, usuario: f.get(3)? }),
             )
             .optional()?;
-        Ok(Some(CorteDelDia { id, fecha, hora, total: self.total_del_corte(id)?, usuario, verificacion }))
+        let total = self.total_del_corte(id)?;
+        let (ventas_despues, efectivo_despues) = self.efectivo_despues_del_corte(id)?;
+        Ok(Some(CorteDelDia { id, fecha, hora, total, usuario, verificacion, ventas_despues, efectivo_despues, esperado: total + efectivo_despues }))
     }
 
-    /// La empleada verifica el corte: cuánto contó de cambio. Queda registrado y como evento en
-    /// VENTAS REALIZADAS ("CORTE VERIFICADO: CUADRA", "…: FALTAN $30.00", "…: SOBRAN $20.00").
+    /// La empleada verifica el corte: cuánto dinero contó en la caja. Queda registrado y como evento
+    /// en VENTAS REALIZADAS ("CORTE VERIFICADO: CUADRA", "…: FALTAN $30.00", "…: SOBRAN $20.00").
+    /// Si se vendió en efectivo antes de verificar, lo esperado es el cambio más ese efectivo (y el
+    /// detalle lo dice); verificar no mueve dinero, solo deja constancia.
     pub fn verificar_corte(&mut self, corte_id: i64, contado: f64, momento: &Momento, sesion_id: Option<i64>) -> Result<String, ErrorBase> {
-        let esperado = self.total_del_corte(corte_id)?;
+        let cambio = self.total_del_corte(corte_id)?;
+        let (ventas, efectivo) = self.efectivo_despues_del_corte(corte_id)?;
+        let esperado = cambio + efectivo;
         let diferencia = contado - esperado;
         let evento = if diferencia.abs() < 0.005 {
             "CORTE VERIFICADO: CUADRA".to_string()
@@ -356,7 +388,13 @@ impl Base {
         } else {
             format!("CORTE VERIFICADO: SOBRAN {}", crate::corte::dinero(diferencia))
         };
-        let detalle = format!("Esperado {}, contado {}.", crate::corte::dinero(esperado), crate::corte::dinero(contado));
+        let dinero = crate::corte::dinero;
+        let detalle = if ventas > 0 {
+            let de = if ventas == 1 { "1 venta en efectivo hecha".to_string() } else { format!("{ventas} ventas en efectivo hechas") };
+            format!("Esperado {} (cambio {} + {} de {de} antes de verificar), contado {}.", dinero(esperado), dinero(cambio), dinero(efectivo), dinero(contado))
+        } else {
+            format!("Esperado {}, contado {}.", dinero(esperado), dinero(contado))
+        };
         let tx = self.con.transaction()?;
         tx.execute(
             "INSERT INTO eventos_especiales (fecha, hora, evento, detalle, sesion_id) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -442,6 +480,48 @@ mod pruebas {
         let hoy: Vec<_> = base.ventas_de_hoy("2026-11-25").unwrap().into_iter().map(|f| f.producto).collect();
         assert_eq!(hoy, ["CAMBIO: BILLETE", "CORTE VERIFICADO: FALTAN $30.00"]);
         assert_eq!(base.verificar_corte(corte.id, 1000.0, &Momento::nuevo("2026-11-25", "09:05:00"), None).unwrap(), "CORTE VERIFICADO: CUADRA");
+    }
+
+    #[test]
+    fn ventas_antes_de_verificar_cuentan_en_lo_esperado() {
+        use crate::corte::PiezaCambio;
+        let mut base = Base::en_memoria_v3().unwrap();
+        let cambio = [PiezaCambio { tipo: "BILLETE".into(), denominacion: 500.0, cantidad: 2 }];
+        base.registrar_corte(&cambio, &Momento::nuevo("2026-11-25", "14:00:00"), None).unwrap();
+        let vender = |b: &Base, total: f64, metodo: &str| {
+            b.con
+                .execute(
+                    "INSERT INTO ventas (fecha, hora, total, recibido, cambio, metodo_pago) VALUES ('2026-11-25', '14:10:00', ?1, ?1, 0, ?2)",
+                    params![total, metodo],
+                )
+                .unwrap();
+        };
+        vender(&base, 200.0, "efectivo");
+        vender(&base, 150.0, "efectivo");
+        vender(&base, 80.0, "tarjeta");
+        let corte = base.corte_de_hoy("2026-11-25").unwrap().unwrap();
+        assert_eq!((corte.total, corte.ventas_despues, corte.efectivo_despues, corte.esperado), (1000.0, 2, 350.0, 1350.0), "la de tarjeta no entra al cajón");
+        assert_eq!(base.verificar_corte(corte.id, 1350.0, &Momento::nuevo("2026-11-25", "14:30:00"), None).unwrap(), "CORTE VERIFICADO: CUADRA");
+        let detalle: String = base.con.query_row("SELECT detalle FROM eventos_especiales ORDER BY id DESC LIMIT 1", [], |f| f.get(0)).unwrap();
+        assert_eq!(detalle, "Esperado $1,350.00 (cambio $1,000.00 + $350.00 de 2 ventas en efectivo hechas antes de verificar), contado $1,350.00.");
+        assert_eq!(base.corte_de_hoy("2026-11-25").unwrap().unwrap().verificacion.unwrap().esperado, 1350.0);
+    }
+
+    #[test]
+    fn un_corte_sobre_otro_sin_verificar_lo_dice() {
+        use crate::corte::PiezaCambio;
+        let mut base = Base::en_memoria_v3().unwrap();
+        let cambio = [PiezaCambio { tipo: "BILLETE".into(), denominacion: 500.0, cantidad: 1 }];
+        base.registrar_corte(&cambio, &Momento::nuevo("2026-11-25", "14:00:00"), None).unwrap();
+        base.registrar_corte(&cambio, &Momento::nuevo("2026-11-25", "20:00:00"), None).unwrap();
+        let detalle: String = base.con.query_row("SELECT detalle FROM eventos_especiales ORDER BY id DESC LIMIT 1", [], |f| f.get(0)).unwrap();
+        assert!(detalle.ends_with("El corte de las 14:00 quedó sin verificar."), "{detalle}");
+        // Verificado, ya no se menciona.
+        let id = base.corte_de_hoy("2026-11-25").unwrap().unwrap().id;
+        base.verificar_corte(id, 500.0, &Momento::nuevo("2026-11-25", "20:05:00"), None).unwrap();
+        base.registrar_corte(&cambio, &Momento::nuevo("2026-11-25", "21:00:00"), None).unwrap();
+        let detalle: String = base.con.query_row("SELECT detalle FROM eventos_especiales ORDER BY id DESC LIMIT 1", [], |f| f.get(0)).unwrap();
+        assert!(!detalle.contains("sin verificar"), "{detalle}");
     }
 
     #[test]
