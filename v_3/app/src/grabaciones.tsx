@@ -19,10 +19,10 @@ const SALTO_LARGO_MS = 60_000
 /**
  * Velocidades. No dependen del DVR (los bloques se bajan y se reproducen aquí): el límite es
  * decodificar 4 videos a la vez en el procesador (sin aceleración de la tarjeta, ver
- * CONTEXTO_SESION §12). Hasta ×2, como la v2.
+ * CONTEXTO_SESION §12). Hasta ×2, como la v2; ×0.5 para ver despacio.
  */
-const VELOCIDADES = [1, 1.25, 1.5, 1.75, 2]
-const ICONO_VELOCIDAD: Record<number, IconName> = { 1: 'speed-1', 1.25: 'speed-1-25', 1.5: 'speed-1-5', 1.75: 'speed-1-75', 2: 'speed-2' }
+const VELOCIDADES = [0.5, 1, 1.25, 1.5, 1.75, 2]
+const ICONO_VELOCIDAD: Record<number, IconName> = { 0.5: 'speed-0-5', 1: 'speed-1', 1.25: 'speed-1-25', 1.5: 'speed-1-5', 1.75: 'speed-1-75', 2: 'speed-2' }
 /** La pantalla de carga sale si los canales tardan más que esto en sincronizarse (sin parpadeos). */
 const ESPERA_CARGA_MS = 350
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']

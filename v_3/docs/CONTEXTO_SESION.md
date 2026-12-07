@@ -132,7 +132,7 @@ No se instala desde GitHub (es un monorepo que hay que compilar). El script comp
 `jesjack/feat/caja-v3`, empaqueta los CINCO paquetes (foundation, core, components, sheets, react)
 desde una copia temporal con la versión `<base de NexFluid>-caja.N` y los pone en
 `v_3/app/vendor/` (`file:` en `dependencies` + `overrides`, porque se piden entre sí con versión
-exacta). Hoy: **`0.11.1-caja.28`**.
+exacta). Hoy: **`0.11.1-caja.29`**.
 
 - **Empaquetar SIEMPRE desde una copia temporal.** `npm version` dentro del repo de NexFluid
   (que usa *npm workspaces*) rompió su instalación local una vez; se arregló con `npm ci`.

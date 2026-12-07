@@ -70,41 +70,22 @@ function vaciar(v: HTMLVideoElement | undefined) {
 
 type Resultado = { url: string } | { error: string }
 
-/**
- * Tapa un `<video>` con una copia de su cuadro actual hasta que vuelva a avanzar (o 1.5 s como
- * máximo). Al cambiar `playbackRate`, GStreamer vacía su búfer y WebKit pinta negro un instante.
- */
-function congelar(v: HTMLVideoElement) {
-  if (v.readyState < 2 || !v.videoWidth || !v.parentElement) return
-  const lienzo = document.createElement('canvas')
-  lienzo.width = v.videoWidth
-  lienzo.height = v.videoHeight
-  try {
-    lienzo.getContext('2d')?.drawImage(v, 0, 0)
-  } catch {
-    return
-  }
-  lienzo.className = 'grab__congelado'
-  lienzo.style.transform = v.style.transform
-  v.after(lienzo)
-  const desde = v.currentTime
-  const quitar = () => {
-    v.removeEventListener('timeupdate', alAvanzar)
-    window.clearTimeout(limite)
-    lienzo.remove()
-  }
-  const alAvanzar = () => {
-    if (Math.abs(v.currentTime - desde) > 0.02) window.setTimeout(quitar, 60)
-  }
-  v.addEventListener('timeupdate', alAvanzar)
-  const limite = window.setTimeout(quitar, 1500)
+/** La velocidad de un `<video>`; también la de por defecto (`load()` vuelve a ella). */
+function ajustar(v: HTMLVideoElement, velocidad: number) {
+  v.defaultPlaybackRate = velocidad
+  v.playbackRate = velocidad
 }
 
 type Par = [HTMLVideoElement | undefined, HTMLVideoElement | undefined]
 
 /** El `<video>` que muestra el bloque `clave`: el que ya lo tiene o, si ninguno, el que no está activo. */
 function elegir(par: Par, clave: string): HTMLVideoElement | undefined {
-  return par.find((v) => v?.dataset.clave === clave) ?? par.find((v) => v && !v.dataset.activo) ?? par[0]
+  return (
+    par.find((v) => v?.dataset.clave === clave && v.dataset.activo) ??
+    par.find((v) => v?.dataset.clave === clave) ??
+    par.find((v) => v && !v.dataset.activo) ??
+    par[0]
+  )
 }
 
 export class Reproductor {
@@ -181,14 +162,7 @@ export class Reproductor {
   ponerVelocidad(v: number) {
     if (v === this.velocidad) return
     this.velocidad = v
-    // Se cambia aquí (no en el siguiente paso) y tapando el cuadro actual: sin destello negro.
-    for (const par of this.videos.values()) {
-      for (const video of par) {
-        if (!video?.dataset.clave) continue
-        if (video.dataset.activo) congelar(video)
-        video.playbackRate = v
-      }
-    }
+    // El cambio lo hace el siguiente paso, con relevo entre los dos videos de cada canal.
     this.avisar()
   }
 
@@ -260,38 +234,67 @@ export class Reproductor {
       const horizonte = t + ADELANTO_MS * Math.max(1, this.velocidad)
       const siguiente = bloquePara(this.tramos.get(canal) ?? [], b.fin)
       for (let s = siguiente; s && s.inicio < horizonte; s = bloquePara(this.tramos.get(canal) ?? [], s.fin)) this.pedir(canal, s, false)
-      const v = elegir(par, clave)
+      let v = elegir(par, clave)
       if (!v) continue
       if (v.dataset.clave !== clave) {
         v.dataset.clave = clave
         v.src = r.url
         v.load()
       }
-      // Este se ve; el otro queda de reserva con el bloque siguiente ya cargado (pausado).
       const otro = par.find((x) => x && x !== v)
       v.dataset.activo = '1'
-      activos.set(canal, v)
-      if (otro) {
-        delete otro.dataset.activo
-        if (!otro.paused) otro.pause()
-        const sig = siguiente && this.listos.get(`${canal}|${siguiente.inicio}|${siguiente.fin}`)
-        const claveSig = siguiente ? `${canal}|${siguiente.inicio}|${siguiente.fin}` : ''
-        if (sig && 'url' in sig && sig.url && otro.dataset.clave !== claveSig) {
-          otro.dataset.clave = claveSig
-          otro.src = sig.url
-          otro.load()
-        }
-      }
       if (v.readyState < 2) {
+        // Aún no se ve: se le puede cambiar la velocidad sin que se note.
+        if (v.readyState >= 1 && v.playbackRate !== this.velocidad) ajustar(v, this.velocidad)
+        if (otro) delete otro.dataset.activo
+        activos.set(canal, v)
         canales[canal] = { estado: 'cargando' }
         // Un canal escondido (otro está agrandado) no detiene a los demás; al volver se corrige.
         if (!v.closest('[hidden]')) faltan = true
         continue
       }
-      canales[canal] = { estado: 'video' }
       const esperado = (t - b.inicio) / 1000
-      if (Math.abs(v.currentTime - esperado) > TOLERANCIA_S * Math.max(1, this.velocidad)) v.currentTime = Math.min(esperado, Math.max(0, v.duration - 0.05))
-      if (v.playbackRate !== this.velocidad) v.playbackRate = this.velocidad
+      const tolerancia = TOLERANCIA_S * Math.max(1, this.velocidad)
+      if (otro && v.playbackRate !== this.velocidad) {
+        // Relevo: cambiar la velocidad del video que se ve lo deja en negro un instante (GStreamer
+        // vacía su búfer). El de reserva carga el mismo bloque oculto, toma la velocidad y la hora,
+        // y cuando ya tiene imagen se intercambian. Mientras, el que se ve sigue como estaba.
+        if (otro.dataset.clave !== clave) {
+          otro.dataset.clave = clave
+          otro.src = r.url
+          otro.load()
+        } else if (otro.readyState >= 1 && otro.playbackRate !== this.velocidad) {
+          ajustar(otro, this.velocidad)
+        } else if (otro.readyState >= 2 && !otro.seeking) {
+          // Se adelanta un poco: el reloj sigue avanzando mientras busca.
+          const destino = Math.min(esperado + 0.15 * this.velocidad, Math.max(0, otro.duration - 0.05))
+          if (Math.abs(otro.currentTime - destino) > tolerancia) otro.currentTime = destino
+          else {
+            delete v.dataset.activo
+            v.pause()
+            otro.dataset.activo = '1'
+            v = otro
+          }
+        }
+      } else if (otro) {
+        // De reserva, el bloque siguiente ya cargado (pausado) y con la velocidad puesta.
+        delete otro.dataset.activo
+        if (!otro.paused) otro.pause()
+        const claveSig = siguiente ? `${canal}|${siguiente.inicio}|${siguiente.fin}` : ''
+        const sig = siguiente && this.listos.get(claveSig)
+        if (sig && 'url' in sig && sig.url && otro.dataset.clave !== claveSig) {
+          otro.dataset.clave = claveSig
+          otro.src = sig.url
+          otro.load()
+        } else if (otro.dataset.clave && otro.readyState >= 1 && otro.playbackRate !== this.velocidad) {
+          ajustar(otro, this.velocidad)
+        }
+      }
+      activos.set(canal, v)
+      canales[canal] = { estado: 'video' }
+      if (v.playbackRate === this.velocidad && Math.abs(v.currentTime - esperado) > tolerancia) v.currentTime = Math.min(esperado, Math.max(0, v.duration - 0.05))
+      // Sin reserva (no debería pasar), se cambia aunque parpadee.
+      if (!otro && v.playbackRate !== this.velocidad) ajustar(v, this.velocidad)
     }
     this.esperando = faltan
     const mover = this.reproduciendo && !faltan

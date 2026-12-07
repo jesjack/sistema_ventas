@@ -11,11 +11,11 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@nexfluid/components": "file:vendor/nexfluid-components-0.11.1-caja.28.tgz",
-    "@nexfluid/core": "file:vendor/nexfluid-core-0.11.1-caja.28.tgz",
-    "@nexfluid/foundation": "file:vendor/nexfluid-foundation-0.11.1-caja.28.tgz",
-    "@nexfluid/react": "file:vendor/nexfluid-react-0.11.1-caja.28.tgz",
-    "@nexfluid/sheets": "file:vendor/nexfluid-sheets-0.11.1-caja.28.tgz",
+    "@nexfluid/components": "file:vendor/nexfluid-components-0.11.1-caja.29.tgz",
+    "@nexfluid/core": "file:vendor/nexfluid-core-0.11.1-caja.29.tgz",
+    "@nexfluid/foundation": "file:vendor/nexfluid-foundation-0.11.1-caja.29.tgz",
+    "@nexfluid/react": "file:vendor/nexfluid-react-0.11.1-caja.29.tgz",
+    "@nexfluid/sheets": "file:vendor/nexfluid-sheets-0.11.1-caja.29.tgz",
     "@tauri-apps/api": "2.12.5",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
