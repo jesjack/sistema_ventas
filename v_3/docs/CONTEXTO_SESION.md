@@ -492,3 +492,14 @@ del DVR; (3) otro cliente (celular, monitor del DVR, visor v2). Desde entonces, 
 una descarga de bloque empezada (solo quita de la cola y evita reintentos). Pendiente: con el DVR de
 vuelta y el usuario presente, leer su registro interno y el estado del disco. Evitar reiniciar la app
 de desarrollo (cambios en Rust) con la vista de Cámaras abierta.
+
+**Registro interno del DVR (leído el 2026-12-07 con `camaras/examples/registro_dvr.rs`).** Disco sano
+(SMART todo "Aceptar"), ningún otro equipo conectado (~1000 inicios de sesión, todos de esta PC, y
+solo 14 cierres), silencio de 14:41 a 14:52 y "Reinicio anómalo" al desconectarlo. Conclusión: se
+trabó por la carga de la caja. Cambios: (1) `http::Sesion` reusa conexiones (keep-alive) y el reto
+digest (autentica desde la primera petición, `nc` creciente; un 401 renueva el reto); (2) respiro en
+el embudo: una descarga de más de `lento` (15 s; ×3 para exportar) o un intento que falla tras
+tardar eso no se reintenta, y descargas y consultas esperan `respiro` (60 s); el vivo no. Pendiente:
+repetir la lectura del registro tras un rato de uso para ver si bajan los inicios de sesión.
+**Ojo:** `publicar_version.sh` cambia `tauri.conf.json` y eso REINICIA la app de desarrollo si está
+abierta (cortó descargas el 2026-12-07): cerrarla antes de publicar.

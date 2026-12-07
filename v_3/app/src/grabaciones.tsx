@@ -384,13 +384,20 @@ export function PanelGrabaciones() {
   // para que un cambio de bloque rápido no la haga parpadear).
   const cargando = !canales || estado.esperando
   const [cubrir, setCubrir] = useState(true)
+  // Si tarda mucho, se dice por qué: tras un bloque lento la caja deja respirar al DVR un minuto.
+  const [tardando, setTardando] = useState(false)
   useEffect(() => {
+    setTardando(false)
     if (!cargando) {
       setCubrir(false)
       return
     }
     const t = window.setTimeout(() => setCubrir(true), ESPERA_CARGA_MS)
-    return () => window.clearTimeout(t)
+    const largo = window.setTimeout(() => setTardando(true), 10_000)
+    return () => {
+      window.clearTimeout(t)
+      window.clearTimeout(largo)
+    }
   }, [cargando])
 
   const velocidad = (paso: number) => {
@@ -479,6 +486,7 @@ export function PanelGrabaciones() {
             <div className="grab__cargando" role="status">
               <span className="grab__girando" aria-hidden="true" />
               {canales ? 'Sincronizando los canales…' : 'Buscando lo grabado…'}
+              {tardando && <small>El DVR está respondiendo lento: la caja le da un momento para que no se trabe.</small>}
             </div>
           )}
         </div>

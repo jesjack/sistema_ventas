@@ -7,13 +7,14 @@ use std::sync::atomic::AtomicBool;
 
 use chrono::NaiveDateTime;
 
-use crate::credenciales::{self, Credenciales};
+use crate::credenciales;
 use crate::embudo::{Embudo, ErrorEmbudo, PrioridadConsulta, Transporte};
 use crate::http;
 use crate::limites::Limites;
 
 pub struct Dvr {
-    credenciales: Credenciales,
+    /// Credenciales, conexiones reusables y el último reto digest (ver [`http::Sesion`]).
+    http: http::Sesion,
     /// El candado entre procesos (ver [`abrir`]); se suelta al soltar el embudo.
     _candado: Option<File>,
 }
@@ -50,18 +51,18 @@ impl Transporte for Dvr {
     type Vivo = crate::vivo::SesionVivo;
     /// RTSP del substream (ver [`crate::vivo`]); el embudo lo llama de uno en uno.
     fn abrir_vivo(&self, canal: u8) -> Result<crate::vivo::SesionVivo, String> {
-        crate::vivo::abrir(&self.credenciales, canal)
+        crate::vivo::abrir(self.http.credenciales(), canal)
     }
 }
 
 impl Dvr {
     /// Una consulta de texto (`/cgi-bin/…`). Solo dentro de un turno del embudo.
     pub fn consulta(&self, ruta: &str) -> Result<String, String> {
-        http::get_texto(&self.credenciales, ruta)
+        self.http.get_texto(ruta)
     }
 
-    pub(crate) fn credenciales(&self) -> &Credenciales {
-        &self.credenciales
+    pub(crate) fn http(&self) -> &http::Sesion {
+        &self.http
     }
 }
 
@@ -84,7 +85,7 @@ pub fn abrir(carpeta: &Path) -> Result<Embudo<Dvr>, String> {
     }
     let credenciales = credenciales::leer(&carpeta.join(credenciales::ARCHIVO))?;
     let candado = tomar_candado(carpeta)?;
-    Ok(Embudo::nuevo(Dvr { credenciales, _candado: Some(candado) }, Limites::DVR))
+    Ok(Embudo::nuevo(Dvr { http: http::Sesion::nueva(credenciales), _candado: Some(candado) }, Limites::DVR))
 }
 
 /// `clave=valor` por línea, como responden los CGI de Dahua.
@@ -182,10 +183,11 @@ mod pruebas {
     #[test]
     fn consulta_por_el_embudo_contra_un_dvr_falso() {
         let (host, pedidas) = http::pruebas::servidor_digest("visor", "secreta", "type=XVR5104HS\r\nversion=4.0\r\n");
-        let embudo = Embudo::nuevo(Dvr { credenciales: Credenciales { host, usuario: "visor".into(), contrasena: "secreta".into() }, _candado: None }, Limites::DVR);
+        let credenciales = credenciales::Credenciales { host, usuario: "visor".into(), contrasena: "secreta".into() };
+        let embudo = Embudo::nuevo(Dvr { http: http::Sesion::nueva(credenciales), _candado: None }, Limites::DVR);
         let datos = datos_basicos(&embudo, &AtomicBool::new(false)).unwrap();
         assert_eq!(datos[0], ("type".to_string(), "XVR5104HS".to_string()));
-        assert_eq!(pedidas.lock().unwrap().len(), 6);
+        assert_eq!(pedidas.lock().unwrap().len(), 4, "un solo 401: las demás ya van autenticadas");
     }
 
     #[test]

@@ -27,6 +27,12 @@ pub struct Limites {
     /// `LIGHT_RETRY_DELAY`, `DOWNLOAD_RETRY_DELAY`).
     pub intentos: u32,
     pub pausa_entre_intentos: Duration,
+    /// Una descarga que tarda más que esto, o un intento que falla tras tardar más que esto, es
+    /// señal de que el DVR se está ahogando: no se reintenta y las descargas y consultas esperan
+    /// `respiro` antes de seguir (el vivo no). El 2026-12-07 se trabó tras varios minutos de
+    /// bloques de casi un minuto y reintentos seguidos.
+    pub lento: Duration,
+    pub respiro: Duration,
     /// Cada cuánto revisa una espera si la cancelaron.
     pub sondeo: Duration,
 }
@@ -42,6 +48,8 @@ impl Limites {
         consultas: 2,
         intentos: 3,
         pausa_entre_intentos: Duration::from_secs(1),
+        lento: Duration::from_secs(15),
+        respiro: Duration::from_secs(60),
         sondeo: Duration::from_millis(200),
     };
 }

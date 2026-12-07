@@ -8,20 +8,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Serialize;
 
 use crate::dvr::{Clip, Dvr};
 use crate::embudo::{Embudo, ErrorEmbudo, Prioridad, PrioridadConsulta};
-use crate::http;
 use crate::informe::CANALES;
 
 /// Páginas de búsqueda para un mes o un día (`MAX_RECORDED_DAYS_PAGES` de la v2).
 const PAGINAS: u32 = 50;
-/// Sin bytes en este tiempo, la descarga se da por atorada (la v2 usaba 30 s).
-const LEER_DESCARGA: Duration = Duration::from_secs(30);
 /// Un bloque nunca debería pasar de esto (60 s del flujo principal ≈ 16 MB).
 const MAXIMO_BLOQUE: u64 = 512 * 1024 * 1024;
 
@@ -122,7 +118,7 @@ impl Dvr {
         let f = |t: NaiveDateTime| t.format("%Y-%m-%d%%20%H:%M:%S").to_string();
         let ruta = format!("/cgi-bin/loadfile.cgi?action=startLoad&channel={canal}&startTime={}&endTime={}", f(desde), f(hasta));
         let mut archivo = std::fs::File::create(destino).map_err(|e| format!("No se pudo crear el bloque: {e}"))?;
-        http::get(self.credenciales(), &ruta, LEER_DESCARGA, |r| {
+        self.http().get(&ruta, |r| {
             let mut total = 0u64;
             let mut buf = vec![0u8; 64 * 1024];
             loop {
@@ -316,7 +312,7 @@ mod pruebas {
         let b = Bloques::nueva(carpeta.clone(), 2).unwrap();
         for n in 0..4 {
             std::fs::write(carpeta.join(format!("{n}.mp4")), b"x").unwrap();
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
         b.limpiar();
         let mut quedan: Vec<String> = std::fs::read_dir(&carpeta).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();

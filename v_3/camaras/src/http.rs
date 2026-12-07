@@ -2,6 +2,8 @@
 //! transporte real, siempre dentro de un turno del embudo.
 
 use std::io::Read;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use md5::{Digest, Md5};
@@ -26,15 +28,15 @@ fn parametro(cabecera: &str, nombre: &str) -> Option<String> {
     })
 }
 
-/// La cabecera `Authorization` para un reto digest.
-fn autorizacion(reto: &str, credenciales: &Credenciales, ruta: &str, cnonce: &str) -> Result<String, String> {
+/// La cabecera `Authorization` para un reto digest (`nc`: cuántas veces se ha usado su nonce).
+fn autorizacion(reto: &str, credenciales: &Credenciales, ruta: &str, cnonce: &str, nc: u32) -> Result<String, String> {
     let realm = parametro(reto, "realm").ok_or("El DVR pidió digest sin realm.")?;
     let nonce = parametro(reto, "nonce").ok_or("El DVR pidió digest sin nonce.")?;
     let qop = parametro(reto, "qop");
     let opaque = parametro(reto, "opaque");
     let ha1 = md5_hex(&format!("{}:{realm}:{}", credenciales.usuario, credenciales.contrasena));
     let ha2 = md5_hex(&format!("GET:{ruta}"));
-    let nc = "00000001";
+    let nc = format!("{nc:08x}");
     let (respuesta, extra) = match qop.as_deref() {
         Some(q) if q.split(',').any(|x| x.trim() == "auth") => {
             (md5_hex(&format!("{ha1}:{nonce}:{nc}:{cnonce}:auth:{ha2}")), format!(", qop=auth, nc={nc}, cnonce=\"{cnonce}\""))
@@ -56,28 +58,74 @@ fn cnonce() -> String {
     md5_hex(&format!("{}:{}", t.as_nanos(), std::process::id()))[..16].to_string()
 }
 
-/// GET con digest. `ruta` va con su consulta (`/cgi-bin/magicBox.cgi?action=…`). Devuelve el
-/// cuerpo; `leer` decide qué hacer con él (texto o un archivo grande, por partes).
-pub fn get<R>(credenciales: &Credenciales, ruta: &str, leer: Duration, cuerpo: impl FnOnce(&mut dyn Read) -> Result<R, String>) -> Result<R, String> {
-    let agente = ureq::AgentBuilder::new().timeout_connect(CONECTAR).timeout_read(leer).build();
-    let url = format!("http://{}{ruta}", credenciales.host);
-    let respuesta = match agente.get(&url).call() {
-        Ok(r) => r,
-        Err(ureq::Error::Status(401, r)) => {
-            let reto = r.header("WWW-Authenticate").ok_or("El DVR respondió 401 sin reto.")?.to_string();
-            // Leer el cuerpo del 401 antes de reintentar deja libre la conexión.
-            let _ = r.into_string();
-            match agente.get(&url).set("Authorization", &autorizacion(&reto, credenciales, ruta, &cnonce())?).call() {
-                Ok(r) => r,
-                Err(ureq::Error::Status(401, _)) => return Err("El DVR rechazó el usuario o la contraseña.".into()),
-                Err(ureq::Error::Status(c, _)) => return Err(format!("El DVR respondió {c}.")),
-                Err(e) => return Err(sin_url(e)),
+/// Las peticiones al DVR de un mismo proceso: conexiones que se reusan (keep-alive) y el último
+/// reto digest, para autenticar desde la primera petición (con `nc` creciente) en vez de pedir un
+/// 401 nuevo cada vez.
+///
+/// Antes, cada consulta abría su conexión y pasaba por un 401: el 2026-12-07 el DVR anotó ~1000
+/// inicios de sesión de esta PC (y solo 14 cierres) y se trabó tras un rato de descargas.
+pub struct Sesion {
+    credenciales: Credenciales,
+    agente: ureq::Agent,
+    reto: Mutex<Option<String>>,
+    nc: AtomicU32,
+}
+
+impl Sesion {
+    pub fn nueva(credenciales: Credenciales) -> Self {
+        // Hasta 4 conexiones en reposo: 2 descargas y 2 consultas a la vez (límites del embudo).
+        let agente = ureq::AgentBuilder::new().timeout_connect(CONECTAR).timeout_read(LEER).max_idle_connections_per_host(4).build();
+        Sesion { credenciales, agente, reto: Mutex::new(None), nc: AtomicU32::new(0) }
+    }
+
+    pub fn credenciales(&self) -> &Credenciales {
+        &self.credenciales
+    }
+
+    fn con_autorizacion(&self, url: &str, ruta: &str) -> Result<ureq::Request, String> {
+        let peticion = self.agente.get(url);
+        let reto = self.reto.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        Ok(match reto {
+            Some(reto) => {
+                let nc = self.nc.fetch_add(1, Ordering::Relaxed) + 1;
+                peticion.set("Authorization", &autorizacion(&reto, &self.credenciales, ruta, &cnonce(), nc)?)
             }
+            None => peticion,
+        })
+    }
+
+    /// GET con digest. `ruta` va con su consulta (`/cgi-bin/magicBox.cgi?action=…`). Devuelve el
+    /// cuerpo; `cuerpo` decide qué hacer con él (texto o un archivo grande, por partes) y debe
+    /// leerlo entero para que la conexión se pueda reusar.
+    pub fn get<R>(&self, ruta: &str, cuerpo: impl FnOnce(&mut dyn Read) -> Result<R, String>) -> Result<R, String> {
+        let url = format!("http://{}{ruta}", self.credenciales.host);
+        let mut respuesta = self.con_autorizacion(&url, ruta)?.call();
+        // Sin reto guardado, o el guardado ya caducó (nonce viejo): se toma el nuevo y otra vez.
+        if let Err(ureq::Error::Status(401, r)) = respuesta {
+            let reto = r.header("WWW-Authenticate").ok_or("El DVR respondió 401 sin reto.")?.to_string();
+            // Leer el cuerpo del 401 deja libre la conexión.
+            let _ = r.into_string();
+            *self.reto.lock().unwrap_or_else(|p| p.into_inner()) = Some(reto);
+            self.nc.store(0, Ordering::Relaxed);
+            respuesta = self.con_autorizacion(&url, ruta)?.call();
         }
-        Err(ureq::Error::Status(c, _)) => return Err(format!("El DVR respondió {c}.")),
-        Err(e) => return Err(sin_url(e)),
-    };
-    cuerpo(&mut respuesta.into_reader())
+        let respuesta = match respuesta {
+            Ok(r) => r,
+            Err(ureq::Error::Status(401, _)) => return Err("El DVR rechazó el usuario o la contraseña.".into()),
+            Err(ureq::Error::Status(c, _)) => return Err(format!("El DVR respondió {c}.")),
+            Err(e) => return Err(sin_url(e)),
+        };
+        cuerpo(&mut respuesta.into_reader())
+    }
+
+    /// GET de una consulta de texto (las respuestas `clave=valor` de los CGI).
+    pub fn get_texto(&self, ruta: &str) -> Result<String, String> {
+        self.get(ruta, |r| {
+            let mut bytes = Vec::new();
+            r.take(4 * 1024 * 1024).read_to_end(&mut bytes).map_err(|e| format!("Respuesta cortada: {e}"))?;
+            Ok(String::from_utf8_lossy(&bytes).into_owned())
+        })
+    }
 }
 
 /// El error de ureq trae la URL; se deja solo el motivo (por costumbre: la URL no lleva la
@@ -89,14 +137,6 @@ fn sin_url(e: ureq::Error) -> String {
     }
 }
 
-/// GET de una consulta de texto (las respuestas `clave=valor` de los CGI).
-pub fn get_texto(credenciales: &Credenciales, ruta: &str) -> Result<String, String> {
-    get(credenciales, ruta, LEER, |r| {
-        let mut bytes = Vec::new();
-        r.take(4 * 1024 * 1024).read_to_end(&mut bytes).map_err(|e| format!("Respuesta cortada: {e}"))?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
-    })
-}
 
 #[cfg(test)]
 pub(crate) mod pruebas {
@@ -155,16 +195,22 @@ pub(crate) mod pruebas {
     fn digest_contra_un_servidor_falso() {
         let (host, pedidas) = servidor_digest("visor", "secreta", "deviceType=XVR\r\n");
         let bien = Credenciales { host: host.clone(), usuario: "visor".into(), contrasena: "secreta".into() };
-        assert_eq!(get_texto(&bien, "/cgi-bin/magicBox.cgi?action=getDeviceType").unwrap(), "deviceType=XVR\r\n");
-        let mal = Credenciales { contrasena: "otra".into(), ..bien };
-        assert_eq!(get_texto(&mal, "/cgi-bin/magicBox.cgi?action=getDeviceType").unwrap_err(), "El DVR rechazó el usuario o la contraseña.");
-        assert_eq!(pedidas.lock().unwrap().len(), 4, "un reto y un intento por consulta");
+        let sesion = Sesion::nueva(bien.clone());
+        assert_eq!(sesion.get_texto("/cgi-bin/magicBox.cgi?action=getDeviceType").unwrap(), "deviceType=XVR\r\n");
+        assert_eq!(pedidas.lock().unwrap().len(), 2, "la primera: un reto y el intento");
+        // Las siguientes van autenticadas desde el principio (sin otro 401), con nc creciente.
+        assert_eq!(sesion.get_texto("/cgi-bin/magicBox.cgi?action=getSerialNo").unwrap(), "deviceType=XVR\r\n");
+        assert_eq!(sesion.get_texto("/cgi-bin/magicBox.cgi?action=getSerialNo").unwrap(), "deviceType=XVR\r\n");
+        assert_eq!(pedidas.lock().unwrap().len(), 4);
+        let mal = Sesion::nueva(Credenciales { contrasena: "otra".into(), ..bien });
+        assert_eq!(mal.get_texto("/cgi-bin/magicBox.cgi?action=getDeviceType").unwrap_err(), "El DVR rechazó el usuario o la contraseña.");
+        assert_eq!(pedidas.lock().unwrap().len(), 6, "con contraseña mala: un reto y un intento");
     }
 
     #[test]
     fn sin_dvr_el_error_no_trae_la_url() {
         let c = Credenciales { host: "127.0.0.1:9".into(), usuario: "u".into(), contrasena: "p".into() };
-        let e = get_texto(&c, "/cgi-bin/x.cgi").unwrap_err();
+        let e = Sesion::nueva(c).get_texto("/cgi-bin/x.cgi").unwrap_err();
         assert!(e.starts_with("Sin conexión con el DVR"), "{e}");
         assert!(!e.contains("127.0.0.1"));
     }

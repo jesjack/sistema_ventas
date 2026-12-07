@@ -99,6 +99,8 @@ struct Estado {
     abriendo_vivo: bool,
     fin_ultima_conexion: Option<Instant>,
     fin_ultimo_vivo: Option<Instant>,
+    /// Hasta cuándo descargas y consultas esperan, para que el DVR se recupere (ver `Limites::lento`).
+    respiro_hasta: Option<Instant>,
 }
 
 struct Interno<T: Transporte> {
@@ -137,6 +139,10 @@ impl<T: Transporte> Clone for Embudo<T> {
 
 fn ya_paso(desde: Option<Instant>, pausa: Duration) -> bool {
     desde.is_none_or(|t| t.elapsed() >= pausa)
+}
+
+fn sin_respiro(e: &Estado) -> bool {
+    e.respiro_hasta.is_none_or(|t| Instant::now() >= t)
 }
 
 fn quitar(cola: &mut BinaryHeap<Reverse<(u8, u64)>>, turno: u64) {
@@ -197,16 +203,31 @@ impl<T: Transporte> Embudo<T> {
         }
     }
 
-    fn reintentar<R>(&self, cancelar: &AtomicBool, mut hacer: impl FnMut(&T) -> Result<R, String>) -> (Result<R, ErrorEmbudo>, u32) {
+    /// Descargas y consultas esperan `respiro` (si no esperaban ya).
+    fn dar_respiro(&self, que: &str) {
+        let l = self.interno.limites;
+        let mut e = self.bloquear();
+        if sin_respiro(&e) {
+            log::info!("embudo: {que} lenta o fallida: descargas y consultas en pausa {:.0} s para que el DVR se recupere", l.respiro.as_secs_f32());
+        }
+        e.respiro_hasta = Some(Instant::now() + l.respiro);
+    }
+
+    fn reintentar<R>(&self, cancelar: &AtomicBool, lento: Duration, mut hacer: impl FnMut(&T) -> Result<R, String>) -> (Result<R, ErrorEmbudo>, u32) {
         let l = self.interno.limites;
         let mut ultimo = String::new();
         for intento in 1..=l.intentos.max(1) {
             if cancelar.load(Ordering::Relaxed) {
                 return (Err(ErrorEmbudo::Cancelada), intento - 1);
             }
+            let empezo = Instant::now();
             match hacer(&self.interno.dvr) {
                 Ok(r) => return (Ok(r), intento),
                 Err(e) => ultimo = e,
+            }
+            // Falló tras tardar mucho: el DVR se está ahogando; reintentar enseguida lo empeora.
+            if empezo.elapsed() > lento {
+                return (Err(ErrorEmbudo::Dvr(ultimo)), intento);
             }
             if intento < l.intentos {
                 std::thread::sleep(l.pausa_entre_intentos);
@@ -228,6 +249,7 @@ impl<T: Transporte> Embudo<T> {
                 && e.descargas_en_curso < l.descargas
                 && e.vivos_pedidos == 0
                 && ya_paso(e.fin_ultimo_vivo, l.reposo_tras_vivo)
+                && sin_respiro(e)
         });
         quitar(&mut e.cola_descargas, turno);
         if let Err(error) = listo {
@@ -240,7 +262,13 @@ impl<T: Transporte> Embudo<T> {
         self.interno.cambio.notify_all();
 
         let empezo = Instant::now();
-        let (resultado, intentos) = self.reintentar(cancelar, hacer);
+        // Los trozos de exportar son de 2 min (4 bloques): su "lento" es mayor.
+        let lento = if prioridad == Prioridad::Exportar { l.lento * 3 } else { l.lento };
+        let (resultado, intentos) = self.reintentar(cancelar, lento, hacer);
+        let lenta = empezo.elapsed() > lento;
+        if lenta || matches!(resultado, Err(ErrorEmbudo::Dvr(_))) {
+            self.dar_respiro("descarga");
+        }
         log::info!(
             "embudo: descarga {prioridad:?} espera {:.1} s, total {:.1} s, intentos {intentos}, {}",
             (empezo - pedida).as_secs_f32(),
@@ -262,7 +290,7 @@ impl<T: Transporte> Embudo<T> {
         let turno = e.siguiente;
         e.siguiente += 1;
         e.cola_consultas.push(Reverse((prioridad as u8, turno)));
-        let (mut e, listo) = self.esperar(e, cancelar, None, |e| es_el_siguiente(&e.cola_consultas, turno) && e.consultas_en_curso < l.consultas);
+        let (mut e, listo) = self.esperar(e, cancelar, None, |e| es_el_siguiente(&e.cola_consultas, turno) && e.consultas_en_curso < l.consultas && sin_respiro(e));
         quitar(&mut e.cola_consultas, turno);
         if let Err(error) = listo {
             drop(e);
@@ -274,7 +302,11 @@ impl<T: Transporte> Embudo<T> {
         self.interno.cambio.notify_all();
 
         let empezo = Instant::now();
-        let (resultado, intentos) = self.reintentar(cancelar, hacer);
+        let (resultado, intentos) = self.reintentar(cancelar, l.lento, hacer);
+        // Una consulta lenta es normal con descargas en curso; solo un fallo pide respiro.
+        if matches!(resultado, Err(ErrorEmbudo::Dvr(_))) {
+            self.dar_respiro("consulta");
+        }
         if intentos > 1 || resultado.is_err() || empezo.elapsed() > Duration::from_secs(3) {
             log::info!(
                 "embudo: consulta {prioridad:?} espera {:.1} s, total {:.1} s, intentos {intentos}, {}",
@@ -375,6 +407,8 @@ mod pruebas {
         consultas: 2,
         intentos: 3,
         pausa_entre_intentos: Duration::from_millis(5),
+        lento: Duration::from_millis(200),
+        respiro: Duration::from_millis(150),
         sondeo: Duration::from_millis(2),
     };
 
@@ -622,5 +656,37 @@ mod pruebas {
             h.join().unwrap().unwrap();
         }
         assert_eq!(e.interno.dvr.max_consultas.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn tras_una_descarga_lenta_o_fallida_el_dvr_respira() {
+        let e = embudo();
+        // Lenta (más que `lento`): sale bien, pero la siguiente espera el respiro.
+        e.descargar(Prioridad::Adelanto, &NO, |d| d.descargar("lenta", Duration::from_millis(250))).unwrap();
+        let antes = Instant::now();
+        e.descargar(Prioridad::Adelanto, &NO, |d| d.descargar("despues", Duration::from_millis(1))).unwrap();
+        assert!(antes.elapsed() >= Duration::from_millis(120), "esperó {:?}", antes.elapsed());
+        // Rápidas: sin respiro.
+        let antes = Instant::now();
+        e.descargar(Prioridad::Adelanto, &NO, |d| d.descargar("rapida", Duration::from_millis(1))).unwrap();
+        assert!(antes.elapsed() < Duration::from_millis(100), "{:?}", antes.elapsed());
+        // Falla tras tardar: no se reintenta (un intento) y también pide respiro.
+        let mut intentos = 0;
+        let r = e.descargar(Prioridad::Adelanto, &NO, |_| {
+            intentos += 1;
+            thread::sleep(Duration::from_millis(250));
+            Err::<(), _>("atorada".to_string())
+        });
+        assert_eq!((r, intentos), (Err(ErrorEmbudo::Dvr("atorada".into())), 1));
+        let antes = Instant::now();
+        e.consultar(PrioridadConsulta::Usuario, &NO, |_| Ok(())).unwrap();
+        assert!(antes.elapsed() >= Duration::from_millis(120), "la consulta también esperó: {:?}", antes.elapsed());
+        // Falla rápido: sí se reintenta (3 intentos).
+        let mut intentos = 0;
+        let _ = e.consultar(PrioridadConsulta::Usuario, &NO, |_| {
+            intentos += 1;
+            Err::<(), _>("no".to_string())
+        });
+        assert_eq!(intentos, 3);
     }
 }
