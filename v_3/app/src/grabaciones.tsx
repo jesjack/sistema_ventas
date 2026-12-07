@@ -1,11 +1,13 @@
 // "Grabaciones": calendario con los días que guarda el DVR, los cuatro canales a la vez (ver
 // `reproductor.ts`), los controles en una fila y la línea del día abajo, a todo lo ancho (como el
-// visor de la v2). Atajos: Espacio pausa, ←/→ 10 s (con Mayús, 1 min), F11 pantalla completa,
-// doble clic en un canal lo agranda, rueda sobre un canal acerca la imagen.
+// visor de la v2). Atajos: Espacio pausa, ←/→ 10 s (con Mayús, 1 min), F pantalla completa del
+// reproductor (F11 es la de toda la caja, en App.tsx), doble clic en un canal lo agranda, rueda
+// sobre un canal acerca la imagen.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { NexButton } from '@nexfluid/react'
+import { NexButton, NexButtonGroup, NexIcon } from '@nexfluid/react'
+import type { IconName } from '@nexfluid/foundation'
 import { CANALES, Reproductor, aTexto, deTexto, type CanalDia, type EstadoCanal, type Instantanea } from './reproductor.ts'
 import { LineaDelDia } from './lineaDelDia.tsx'
 import { listen } from '@tauri-apps/api/event'
@@ -14,8 +16,15 @@ import { PanelExportar, fraccion, type Exportacion } from './exportar.tsx'
 const DIA_MS = 86_400_000
 const SALTO_MS = 10_000
 const SALTO_LARGO_MS = 60_000
-/** Velocidades (la v2 llegaba a ×2; aquí los bloques bajan de sobra para ×4). */
-const VELOCIDADES = [0.5, 1, 1.5, 2, 4]
+/**
+ * Velocidades. No dependen del DVR (los bloques se bajan y se reproducen aquí): el límite es
+ * decodificar 4 videos a la vez en el procesador (sin aceleración de la tarjeta, ver
+ * CONTEXTO_SESION §12). Hasta ×2, como la v2.
+ */
+const VELOCIDADES = [1, 1.25, 1.5, 1.75, 2]
+const ICONO_VELOCIDAD: Record<number, IconName> = { 1: 'speed-1', 1.25: 'speed-1-25', 1.5: 'speed-1-5', 1.75: 'speed-1-75', 2: 'speed-2' }
+/** La pantalla de carga sale si los canales tardan más que esto en sincronizarse (sin parpadeos). */
+const ESPERA_CARGA_MS = 350
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
 const SEMANA = ['L', 'M', 'M', 'J', 'V', 'S', 'D']
 const ZOOM_MAX = 8
@@ -43,26 +52,6 @@ const IconoReproducir = () => (
 const IconoPausa = () => (
   <Svg>
     <path d="M8.5 5.5v13M15.5 5.5v13" strokeWidth="3" />
-  </Svg>
-)
-const IconoAtras = () => (
-  <Svg>
-    <path d="M11.5 7l-5 5 5 5M18 7l-5 5 5 5" />
-  </Svg>
-)
-const IconoAdelante = () => (
-  <Svg>
-    <path d="M12.5 7l5 5-5 5M6 7l5 5-5 5" />
-  </Svg>
-)
-const IconoInicio = () => (
-  <Svg>
-    <path d="M10 5H7v14h3" />
-  </Svg>
-)
-const IconoFin = () => (
-  <Svg>
-    <path d="M14 5h3v14h-3" />
   </Svg>
 )
 const IconoGuardar = () => (
@@ -103,6 +92,9 @@ function Calendario({ dia, alElegir }: { dia: Date; alElegir: (d: Date) => void 
   const hoy = new Date()
   const cambiar = (n: number) => setVista(new Date(vista.getFullYear(), vista.getMonth() + n, 1))
   const esHoy = (n: number) => claveDia(hoy) === claveDia(new Date(vista.getFullYear(), vista.getMonth(), n))
+  // Los días grabados seguidos forman una banda (como el calendario de la v2): solo se redondea
+  // donde empieza o acaba, o donde cambia de semana.
+  const grabado = (n: number) => mes?.dias.includes(n) ?? false
 
   return (
     <div className="grab__calendario">
@@ -131,10 +123,12 @@ function Calendario({ dia, alElegir }: { dia: Date; alElegir: (d: Date) => void 
               key={n}
               type="button"
               className="grab__dia"
-              data-grabado={mes?.dias.includes(n) || undefined}
+              data-grabado={grabado(n) || undefined}
+              data-ini={(grabado(n) && (!grabado(n - 1) || i % 7 === 0)) || undefined}
+              data-fin={(grabado(n) && (!grabado(n + 1) || i % 7 === 6)) || undefined}
               data-hoy={esHoy(n) || undefined}
               data-elegido={claveDia(dia) === claveDia(new Date(vista.getFullYear(), vista.getMonth(), n)) || undefined}
-              disabled={!mes?.dias.includes(n)}
+              disabled={!grabado(n)}
               onClick={() => alElegir(new Date(vista.getFullYear(), vista.getMonth(), n))}
             >
               {n}
@@ -160,17 +154,46 @@ function Aviso({ texto, alReintentar }: { texto: string; alReintentar: () => voi
   )
 }
 
+/**
+ * Pantalla completa del reproductor: la VENTANA (Tauri) y, dentro, la vista ocupa todo (CSS). No
+ * se usa `requestFullscreen` de la vista web: con video, WebKitGTK cerraba la app de golpe. Al
+ * salir, la ventana vuelve a como estaba (si ya estaba en pantalla completa con F11, se queda).
+ */
+export function usePantallaCompleta(completa: boolean) {
+  useEffect(() => {
+    if (!completa) return
+    const ventana = getCurrentWindow()
+    let antes = false
+    let vigente = true
+    ventana.isFullscreen().then(
+      (f) => {
+        antes = f
+        if (vigente && !f) void ventana.setFullscreen(true).catch(() => {})
+      },
+      () => {},
+    )
+    return () => {
+      vigente = false
+      if (!antes) void ventana.setFullscreen(false).catch(() => {})
+    }
+  }, [completa])
+}
+
 export const ESTADOS: Record<EstadoCanal, string> = { cargando: 'Cargando…', conectando: 'Conectando…', 'sin-grabacion': 'Sin grabación a esta hora', error: 'No se pudo bajar', video: '' }
 
 type Zoom = { z: number; x: number; y: number }
 const SIN_ZOOM: Zoom = { z: 1, x: 0, y: 0 }
 
-/** Un canal: su `<video>`, el estado encima, rueda = zoom en el puntero, arrastrar = moverse. */
+/**
+ * Un canal: su `<video>` (o dos, `dobles`, para cambiar de bloque sin cortes), el estado encima,
+ * rueda = zoom en el puntero, arrastrar = moverse. Sin etiqueta: el DVR ya pinta "CAM n".
+ */
 export function Canal({
   canal,
   estado,
   oculto,
   grande,
+  dobles = false,
   registrar,
   alDobleClic,
 }: {
@@ -178,7 +201,8 @@ export function Canal({
   estado: Instantanea['canales'][number] | undefined
   oculto: boolean
   grande: boolean
-  registrar: (v: HTMLVideoElement | null) => void
+  dobles?: boolean
+  registrar: (v: HTMLVideoElement | null, i: 0 | 1) => void
   alDobleClic: () => void
 }) {
   const marco = useRef<HTMLElement>(null)
@@ -217,7 +241,9 @@ export function Canal({
     <figure
       ref={marco}
       className="grab__canal"
+      aria-label={`Canal ${canal}`}
       hidden={oculto}
+      data-dobles={dobles || undefined}
       data-zoom={zoom.z > 1 || undefined}
       onDoubleClick={alDobleClic}
       onPointerDown={(e) => {
@@ -232,18 +258,19 @@ export function Canal({
       onPointerUp={() => (arrastre.current = null)}
       onPointerCancel={() => (arrastre.current = null)}
     >
-      <video
-        ref={registrar}
-        muted
-        playsInline
-        preload="auto"
-        style={zoom.z > 1 ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})` } : undefined}
-      />
-      <figcaption>
-        Canal {canal}
-        {zoom.z > 1 && <span> · ×{zoom.z.toFixed(1)}</span>}
-      </figcaption>
-      {estado && estado.estado !== 'video' && (
+      {(dobles ? ([0, 1] as const) : ([0] as const)).map((i) => (
+        <video
+          key={i}
+          ref={(v) => registrar(v, i)}
+          muted
+          playsInline
+          preload="auto"
+          style={zoom.z > 1 ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})` } : undefined}
+        />
+      ))}
+      {zoom.z > 1 && <figcaption>×{zoom.z.toFixed(1)}</figcaption>}
+      {/* "Cargando" lo cubre la pantalla de carga de los cuatro (ver PanelGrabaciones). */}
+      {estado && estado.estado !== 'video' && estado.estado !== 'cargando' && (
         <p className="grab__estado" data-estado={estado.estado} title={estado.error}>
           {ESTADOS[estado.estado]}
           {estado.error && <small>{estado.error}</small>}
@@ -350,17 +377,21 @@ export function PanelGrabaciones() {
     return () => window.removeEventListener('resize', medir)
   }, [completa])
 
-  // Pantalla completa: la VENTANA (Tauri) y, dentro, la vista ocupa todo. No se usa
-  // `requestFullscreen` de la vista web: con video, WebKitGTK cerraba la app de golpe.
   const pantallaCompleta = useCallback(() => setCompleta((c) => !c), [])
+  usePantallaCompleta(completa)
 
+  // Pantalla de carga sobre los cuatro canales mientras se sincronizan (con un poco de espera,
+  // para que un cambio de bloque rápido no la haga parpadear).
+  const cargando = !canales || estado.esperando
+  const [cubrir, setCubrir] = useState(true)
   useEffect(() => {
-    void getCurrentWindow()
-      .setFullscreen(completa)
-      .catch(() => {})
-  }, [completa])
-
-  useEffect(() => () => void getCurrentWindow().setFullscreen(false).catch(() => {}), [])
+    if (!cargando) {
+      setCubrir(false)
+      return
+    }
+    const t = window.setTimeout(() => setCubrir(true), ESPERA_CARGA_MS)
+    return () => window.clearTimeout(t)
+  }, [cargando])
 
   const velocidad = (paso: number) => {
     const i = VELOCIDADES.indexOf(estado.velocidad)
@@ -379,7 +410,7 @@ export function PanelGrabaciones() {
         e.stopPropagation()
       }
       if (exportar !== null) return // con la ventana de guardar abierta, el teclado es suyo
-      if (e.key === 'F11') {
+      if (e.key === 'f' || e.key === 'F') {
         hecho()
         pantallaCompleta()
       } else if (!canales) return
@@ -423,30 +454,46 @@ export function PanelGrabaciones() {
           <dd>acercar la imagen o la línea</dd>
           <dt>[ ]</dt>
           <dd>inicio y fin del clip</dd>
-          <dt>F11</dt>
+          <dt>F</dt>
           <dd>pantalla completa</dd>
+          <dt>Esc</dt>
+          <dd>volver a los cuatro / salir</dd>
         </dl>
       </aside>
 
-      <div className="grab__videos" data-grande={grande ?? undefined}>
-        {CANALES.map((c) => (
-          <Canal
-            key={c}
-            canal={c}
-            estado={estado.canales[c]}
-            oculto={grande !== null && grande !== c}
-            grande={grande === c}
-            registrar={(v) => reproductor.video(c, v)}
-            alDobleClic={() => setGrande((g) => (g === c ? null : c))}
-          />
-        ))}
+      <div className="grab__videos">
+        <div className="grab__mosaico" data-grande={grande ?? undefined}>
+          {CANALES.map((c) => (
+            <Canal
+              key={c}
+              canal={c}
+              estado={estado.canales[c]}
+              oculto={grande !== null && grande !== c}
+              grande={grande === c}
+              dobles
+              registrar={(v, i) => reproductor.video(c, i, v)}
+              alDobleClic={() => setGrande((g) => (g === c ? null : c))}
+            />
+          ))}
+          {cubrir && cargando && !error && (
+            <div className="grab__cargando" role="status">
+              <span className="grab__girando" aria-hidden="true" />
+              {canales ? 'Sincronizando los canales…' : 'Buscando lo grabado…'}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="grab__controles">
-        <div className="grab__grupo">
-          <NexButton density="compact" onClick={() => reproductor.mover(-SALTO_MS)} disabled={!canales} iconStart={<IconoAtras />}>
-            10 s
-          </NexButton>
+        <NexButtonGroup className="grab__grupo" label="Reproducción">
+          <NexButton
+            density="compact"
+            onClick={() => reproductor.mover(-SALTO_MS)}
+            disabled={!canales}
+            iconStart={<NexIcon name="minus-10s" size={24} />}
+            aria-label="Atrás 10 segundos"
+            title="Atrás 10 s (←)"
+          />
           <NexButton
             density="compact"
             appearance="filled"
@@ -458,46 +505,85 @@ export function PanelGrabaciones() {
           >
             {estado.reproduciendo ? <IconoPausa /> : <IconoReproducir />}
           </NexButton>
-          <NexButton density="compact" onClick={() => reproductor.mover(SALTO_MS)} disabled={!canales} iconEnd={<IconoAdelante />}>
-            10 s
-          </NexButton>
-        </div>
-        <div className="grab__grupo" role="group" aria-label="Velocidad">
-          <NexButton density="compact" onClick={() => velocidad(-1)} disabled={estado.velocidad <= VELOCIDADES[0]!} aria-label="Más lento">
-            −
-          </NexButton>
-          <NexButton density="compact" className="grab__velocidad" onClick={() => reproductor.ponerVelocidad(1)} title="Volver a ×1">
-            ×{estado.velocidad}
-          </NexButton>
-          <NexButton density="compact" onClick={() => velocidad(1)} disabled={estado.velocidad >= VELOCIDADES[VELOCIDADES.length - 1]!} aria-label="Más rápido">
-            +
-          </NexButton>
-        </div>
-        <div className="grab__grupo" role="group" aria-label="Guardar clip">
-          <NexButton density="compact" onClick={marcarInicio} disabled={!canales} iconStart={<IconoInicio />} title="Marcar el inicio del clip aquí ([)">
-            Inicio
-          </NexButton>
-          <NexButton density="compact" onClick={marcarFin} disabled={!canales} iconEnd={<IconoFin />} title="Marcar el fin del clip aquí (])">
-            Fin
-          </NexButton>
+          <NexButton
+            density="compact"
+            onClick={() => reproductor.mover(SALTO_MS)}
+            disabled={!canales}
+            iconStart={<NexIcon name="plus-10s" size={24} />}
+            aria-label="Adelante 10 segundos"
+            title="Adelante 10 s (→)"
+          />
+        </NexButtonGroup>
+        <NexButtonGroup className="grab__grupo" label="Velocidad">
+          <NexButton
+            density="compact"
+            onClick={() => velocidad(-1)}
+            disabled={estado.velocidad <= VELOCIDADES[0]!}
+            iconStart={<NexIcon name="minus" size={18} />}
+            aria-label="Más lento"
+            title="Más lento"
+          />
+          <NexButton
+            density="compact"
+            className="grab__velocidad"
+            onClick={() => reproductor.ponerVelocidad(1)}
+            iconStart={<NexIcon name={ICONO_VELOCIDAD[estado.velocidad] ?? 'speed-1'} size={24} />}
+            aria-label={`Velocidad ×${estado.velocidad}; volver a ×1`}
+            title="Volver a ×1"
+          />
+          <NexButton
+            density="compact"
+            onClick={() => velocidad(1)}
+            disabled={estado.velocidad >= VELOCIDADES[VELOCIDADES.length - 1]!}
+            iconStart={<NexIcon name="plus" size={18} />}
+            aria-label="Más rápido"
+            title="Más rápido"
+          />
+        </NexButtonGroup>
+        <NexButtonGroup className="grab__grupo" label="Guardar clip">
+          <NexButton
+            density="compact"
+            onClick={marcarInicio}
+            disabled={!canales}
+            iconStart={<NexIcon name="bracket-left" size={22} />}
+            aria-label="Marcar el inicio del clip"
+            title="Marcar el inicio del clip aquí ([)"
+          />
+          <NexButton
+            density="compact"
+            onClick={marcarFin}
+            disabled={!canales}
+            iconStart={<NexIcon name="bracket-right" size={22} />}
+            aria-label="Marcar el fin del clip"
+            title="Marcar el fin del clip aquí (])"
+          />
           <NexButton density="compact" onClick={guardarClip} disabled={!canales || marcas.inicio === null} iconStart={<IconoGuardar />}>
             Guardar clip…
           </NexButton>
-          <NexButton density="compact" onClick={guardarUltimos} disabled={!canales} title="Los 30 s anteriores a la hora que se ve">
-            Últimos 30 s
-          </NexButton>
+          <NexButton
+            density="compact"
+            onClick={guardarUltimos}
+            disabled={!canales}
+            iconStart={<NexIcon name="last-30s" size={24} />}
+            aria-label="Guardar los últimos 30 segundos"
+            title="Guardar los 30 s anteriores a la hora que se ve"
+          />
           {marcas.inicio !== null && (
-            <NexButton density="compact" appearance="ghost" onClick={() => setMarcas({ inicio: null, fin: null })} aria-label="Quitar las marcas">
-              ✕
-            </NexButton>
+            <NexButton
+              density="compact"
+              onClick={() => setMarcas({ inicio: null, fin: null })}
+              iconStart={<NexIcon name="close" size={16} />}
+              aria-label="Quitar las marcas"
+              title="Quitar las marcas"
+            />
           )}
-        </div>
+        </NexButtonGroup>
         {exportacion && !exportacion.terminada && exportar === null && (
           <NexButton density="compact" appearance="ghost" onClick={() => setExportar('avance')} title="Ver el avance">
             Guardando… {Math.round(fraccion(exportacion) * 100)} %
           </NexButton>
         )}
-        <NexButton density="compact" appearance="ghost" onClick={pantallaCompleta} iconStart={<IconoPantalla />} title="Pantalla completa (F11)">
+        <NexButton density="compact" appearance="ghost" onClick={pantallaCompleta} iconStart={<IconoPantalla />} title="Pantalla completa (F)">
           {completa ? 'Salir' : 'Pantalla completa'}
         </NexButton>
         <span className="grab__reloj" aria-live="off">

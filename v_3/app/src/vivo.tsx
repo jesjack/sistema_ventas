@@ -4,9 +4,8 @@
 // las dos cosas a la vez el DVR fallaba); al salir de esta vista se cierra todo.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 import { NexButton } from '@nexfluid/react'
-import { Canal, IconoPantalla } from './grabaciones.tsx'
+import { Canal, IconoPantalla, usePantallaCompleta } from './grabaciones.tsx'
 import { CANALES, type EstadoCanal } from './reproductor.ts'
 
 /** Más retraso que esto respecto a lo último recibido, y se salta al borde. */
@@ -136,18 +135,14 @@ export function PanelVivo() {
     return () => window.removeEventListener('resize', medir)
   }, [completa])
 
-  useEffect(() => {
-    void getCurrentWindow()
-      .setFullscreen(completa)
-      .catch(() => {})
-  }, [completa])
-  useEffect(() => () => void getCurrentWindow().setFullscreen(false).catch(() => {}), [])
+  usePantallaCompleta(completa)
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (e.defaultPrevented || (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
-      if (e.key === 'F11') {
+      if (e.ctrlKey || e.altKey || e.metaKey) return
+      if (e.key === 'f' || e.key === 'F') {
         e.preventDefault()
         setCompleta((c) => !c)
       } else if (e.key === 'Escape' && grande !== null) {
@@ -164,22 +159,24 @@ export function PanelVivo() {
 
   return (
     <div ref={raiz} className="vivo" data-completa={completa || undefined} style={{ height: alto }}>
-      <div className="grab__videos" data-grande={grande ?? undefined}>
-        {CANALES.map((c) => (
-          <CanalEnVivo
-            key={c}
-            canal={c}
-            oculto={grande !== null && grande !== c}
-            grande={grande === c}
-            alDobleClic={() => setGrande((g) => (g === c ? null : c))}
-          />
-        ))}
+      <div className="grab__videos">
+        <div className="grab__mosaico" data-grande={grande ?? undefined}>
+          {CANALES.map((c) => (
+            <CanalEnVivo
+              key={c}
+              canal={c}
+              oculto={grande !== null && grande !== c}
+              grande={grande === c}
+              alDobleClic={() => setGrande((g) => (g === c ? null : c))}
+            />
+          ))}
+        </div>
       </div>
       <div className="grab__controles">
         <span className="caja__nota">
-          Doble clic agranda un canal · rueda acerca la imagen · F11 pantalla completa.
+          Doble clic agranda un canal · rueda acerca la imagen · F pantalla completa · Esc vuelve.
         </span>
-        <NexButton density="compact" appearance="ghost" onClick={() => setCompleta((c) => !c)} iconStart={<IconoPantalla />} title="Pantalla completa (F11)">
+        <NexButton density="compact" appearance="ghost" onClick={() => setCompleta((c) => !c)} iconStart={<IconoPantalla />} title="Pantalla completa (F)">
           {completa ? 'Salir' : 'Pantalla completa'}
         </NexButton>
       </div>

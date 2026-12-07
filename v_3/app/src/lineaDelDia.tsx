@@ -1,6 +1,8 @@
 // La línea del día de las grabaciones: lo grabado por canal sobre una regla de horas. Rueda =
 // zoom alrededor del puntero (de 24 h hasta 2 min), arrastrar = moverse, clic = ir a esa hora.
-// Las marcas se adaptan al zoom (como `timeline_widget.py` de la v2).
+// Las marcas se adaptan al zoom (como `timeline_widget.py` de la v2). La vista NO sigue a la hora
+// que se reproduce (no estorba al acercar otra parte): si queda fuera, una flecha en la orilla
+// lleva a ella.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { aTexto, deTexto, type CanalDia } from './reproductor.ts'
 
@@ -53,18 +55,6 @@ export function LineaDelDia({
     return { inicio: i, fin: i + l }
   }
 
-  // La hora que se ve sale de la ventana: se la sigue (sin zoom, nunca pasa).
-  useEffect(() => {
-    if (arrastre.current) return
-    if (posicion < inicioDia || posicion >= inicioDia + DIA_MS) return
-    setVentana((v) => {
-      if (posicion >= v.inicio && posicion <= v.fin) return v
-      const largo = v.fin - v.inicio
-      return encajar(posicion - largo * 0.1, largo)
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [posicion, inicioDia])
-
   const largo = ventana.fin - ventana.inicio
   const msDe = (clientX: number) => {
     const r = pista.current!.getBoundingClientRect()
@@ -104,6 +94,8 @@ export function LineaDelDia({
   const x = (ms: number) => `${(((ms - ventana.inicio) / largo) * 100).toFixed(4)}%`
   const conSegundos = paso < MIN
   const zoom = largo < DIA_MS
+  // La hora que se reproduce, si quedó fuera de la vista: de qué lado.
+  const fuera = posicion < inicioDia || posicion >= inicioDia + DIA_MS ? null : posicion < ventana.inicio ? 'antes' : posicion > ventana.fin ? 'despues' : null
 
   return (
     <div className="grab__linea">
@@ -182,6 +174,19 @@ export function LineaDelDia({
           m != null && m >= ventana.inicio && m <= ventana.fin ? <i key={i} className="grab__marca-clip" data-cual={i ? 'fin' : 'inicio'} style={{ left: x(m) }} /> : null,
         )}
         {posicion >= ventana.inicio && posicion <= ventana.fin && <i className="grab__cabezal" style={{ left: x(posicion) }} />}
+        {fuera && (
+          <button
+            type="button"
+            className="grab__ir-cabezal"
+            data-lado={fuera}
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={() => setVentana(encajar(posicion - largo / 2, largo))}
+            title="Ver la hora que se reproduce"
+          >
+            {fuera === 'antes' ? `◀ ${hora(posicion, true)}` : `${hora(posicion, true)} ▶`}
+          </button>
+        )}
         {sobre !== null && (
           <b className="grab__sobre" style={{ left: x(sobre) }}>
             {hora(sobre, largo < 3 * 60 * MIN)}

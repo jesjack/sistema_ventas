@@ -1,6 +1,7 @@
 import { useCallback, useEffect, type CSSProperties, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { NexBadge, NexButton, NexCheckbox, NexCombobox, NexDatePicker, NexInput, NexMorph, NexProvider, NexSegmented, NexSelect, NexToaster, dismissNexToast, nexToast, toIsoDate } from '@nexfluid/react'
 import { NexSheets, type Workbook } from '@nexfluid/react/sheets'
 import { ALTO_FILA_HOJA, CARRIL_HOJA, FORMATOS_CARRITO, FORMATOS_VENTAS, IDIOMA_HOJAS, altoHojaCarrito, filasVentasQueCaben, altoHojaVentas, anchosCarrito, anchosVentas, libroDeCarrito, libroDeVentas, medidorDeTexto, type LineaVenta } from './hojas.ts'
@@ -485,6 +486,18 @@ export default function App() {
     } catch (e) {
       setAviso({ tono: 'danger', texto: `Error al buscar el código: ${e}` })
     }
+  }, [])
+
+  // F11: toda la caja en pantalla completa (en Cámaras, F pone solo el reproductor).
+  useEffect(() => {
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key !== 'F11' || e.defaultPrevented) return
+      e.preventDefault()
+      const ventana = getCurrentWindow()
+      void ventana.isFullscreen().then((f) => ventana.setFullscreen(!f)).catch(() => {})
+    }
+    window.addEventListener('keydown', alTeclear)
+    return () => window.removeEventListener('keydown', alTeclear)
   }, [])
 
   // Teclado de toda la ventana: mide cada tecla y separa los escaneos del tecleo.

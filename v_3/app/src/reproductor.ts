@@ -2,6 +2,10 @@
 // que la caja baja del DVR por el embudo y sirve en 127.0.0.1). Cada `<video>` se corrige contra
 // el reloj; si a un canal le falta su bloque, el reloj espera (como la barrera de arranque de la
 // v2, `playback_control.py`), así los cuatro muestran siempre la misma hora.
+//
+// Cada canal tiene DOS `<video>`: mientras uno reproduce su bloque, el otro ya tiene cargado el
+// siguiente; al cruzar el borde se intercambian (`data-activo`) sin el corte de "cargando" que
+// había cada 30 s.
 import { invoke } from '@tauri-apps/api/core'
 
 export const CANALES = [1, 2, 3, 4] as const
@@ -56,14 +60,22 @@ function vaciar(v: HTMLVideoElement | undefined) {
   v.pause()
   v.removeAttribute('src')
   v.dataset.clave = ''
+  delete v.dataset.activo
   v.load()
 }
 
 type Resultado = { url: string } | { error: string }
 
+type Par = [HTMLVideoElement | undefined, HTMLVideoElement | undefined]
+
+/** El `<video>` que muestra el bloque `clave`: el que ya lo tiene o, si ninguno, el que no está activo. */
+function elegir(par: Par, clave: string): HTMLVideoElement | undefined {
+  return par.find((v) => v?.dataset.clave === clave) ?? par.find((v) => v && !v.dataset.activo) ?? par[0]
+}
+
 export class Reproductor {
   private tramos = new Map<number, Intervalo[]>()
-  private videos = new Map<number, HTMLVideoElement>()
+  private videos = new Map<number, Par>()
   private listos = new Map<string, Resultado>()
   private pedidos = new Set<string>()
   private sesion = Date.now()
@@ -85,7 +97,7 @@ export class Reproductor {
   detener() {
     window.clearInterval(this.temporizador)
     void invoke('camaras_cancelar', { sesion: this.sesion })
-    for (const v of this.videos.values()) v.pause()
+    for (const par of this.videos.values()) for (const v of par) v?.pause()
   }
 
   suscribir(f: (i: Instantanea) => void) {
@@ -93,9 +105,11 @@ export class Reproductor {
     return () => void this.oyentes.delete(f)
   }
 
-  video(canal: number, v: HTMLVideoElement | null) {
-    if (v) this.videos.set(canal, v)
-    else this.videos.delete(canal)
+  /** Los dos `<video>` de un canal (`i` = 0 o 1). */
+  video(canal: number, i: 0 | 1, v: HTMLVideoElement | null) {
+    const par: Par = this.videos.get(canal) ?? [undefined, undefined]
+    par[i] = v ?? undefined
+    this.videos.set(canal, par)
   }
 
   /** Los tramos del día elegido. `limite`: hasta dónde puede avanzar el reloj (ahora, si es hoy). */
@@ -172,12 +186,13 @@ export class Reproductor {
     const t = this.posicion
     let faltan = false
     const canales: Instantanea['canales'] = {}
+    const activos = new Map<number, HTMLVideoElement>()
     for (const canal of CANALES) {
-      const v = this.videos.get(canal)
+      const par: Par = this.videos.get(canal) ?? [undefined, undefined]
       const b = bloquePara(this.tramos.get(canal) ?? [], t)
       if (!b) {
         canales[canal] = { estado: 'sin-grabacion' }
-        vaciar(v)
+        par.forEach(vaciar)
         continue
       }
       const clave = `${canal}|${b.inicio}|${b.fin}`
@@ -190,24 +205,38 @@ export class Reproductor {
       }
       if ('error' in r) {
         canales[canal] = { estado: 'error', error: r.error }
-        vaciar(v)
+        par.forEach(vaciar)
         continue
       }
       if (!r.url) {
         canales[canal] = { estado: 'sin-grabacion' }
-        vaciar(v)
+        par.forEach(vaciar)
         continue
       }
       // El siguiente, por adelantado.
-      if (b.fin - t < ADELANTO_MS * Math.max(1, this.velocidad)) {
-        const siguiente = bloquePara(this.tramos.get(canal) ?? [], b.fin)
-        if (siguiente) this.pedir(canal, siguiente, false)
-      }
+      const siguiente = b.fin - t < ADELANTO_MS * Math.max(1, this.velocidad) ? bloquePara(this.tramos.get(canal) ?? [], b.fin) : null
+      if (siguiente) this.pedir(canal, siguiente, false)
+      const v = elegir(par, clave)
       if (!v) continue
       if (v.dataset.clave !== clave) {
         v.dataset.clave = clave
         v.src = r.url
         v.load()
+      }
+      // Este se ve; el otro queda de reserva con el bloque siguiente ya cargado (pausado).
+      const otro = par.find((x) => x && x !== v)
+      v.dataset.activo = '1'
+      activos.set(canal, v)
+      if (otro) {
+        delete otro.dataset.activo
+        if (!otro.paused) otro.pause()
+        const sig = siguiente && this.listos.get(`${canal}|${siguiente.inicio}|${siguiente.fin}`)
+        const claveSig = siguiente ? `${canal}|${siguiente.inicio}|${siguiente.fin}` : ''
+        if (sig && 'url' in sig && sig.url && otro.dataset.clave !== claveSig) {
+          otro.dataset.clave = claveSig
+          otro.src = sig.url
+          otro.load()
+        }
       }
       if (v.readyState < 2) {
         canales[canal] = { estado: 'cargando' }
@@ -223,7 +252,7 @@ export class Reproductor {
     this.esperando = faltan
     const mover = this.reproduciendo && !faltan
     for (const canal of CANALES) {
-      const v = this.videos.get(canal)
+      const v = activos.get(canal)
       if (!v || !v.dataset.clave) continue
       if (mover && v.paused && canales[canal]?.estado === 'video') void v.play().catch(() => {})
       if (!mover && !v.paused) v.pause()

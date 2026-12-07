@@ -132,7 +132,7 @@ No se instala desde GitHub (es un monorepo que hay que compilar). El script comp
 `jesjack/feat/caja-v3`, empaqueta los CINCO paquetes (foundation, core, components, sheets, react)
 desde una copia temporal con la versión `<base de NexFluid>-caja.N` y los pone en
 `v_3/app/vendor/` (`file:` en `dependencies` + `overrides`, porque se piden entre sí con versión
-exacta). Hoy: **`0.11.1-caja.27`**.
+exacta). Hoy: **`0.11.1-caja.28`**.
 
 - **Empaquetar SIEMPRE desde una copia temporal.** `npm version` dentro del repo de NexFluid
   (que usa *npm workspaces*) rompió su instalación local una vez; se arregló con `npm ci`.
@@ -471,3 +471,14 @@ empleada verifique el corte, lo esperado es el cambio del corte + ese efectivo (
 cuentan); el detalle del evento lo desglosa ("…+ $350.00 de 2 ventas en efectivo hechas antes de
 verificar"). Verificar no mueve dinero ni oculta ventas: solo deja constancia. Un corte nuevo reemplaza
 a uno sin verificar y su evento dice "El corte de las HH:MM quedó sin verificar.".
+
+**Reproductor de grabaciones, ronda de ajustes (2026-12-07).** Dos `<video>` por canal (el de reserva
+precarga el bloque siguiente: sin corte cada 30 s); pantalla de carga sobre los cuatro mientras se
+sincronizan; mosaico siempre 16:9 (sin franjas negras; `container-type: size`); sin la etiqueta
+"Canal n" (el DVR ya pinta CAM n); la línea del día ya no sigue sola al cabezal (flecha en la orilla
+para ir a él); calendario con bandas por racha de días grabados (como la v2); velocidades ×1–×2 en
+pasos de 0.25 (el límite es decodificar 4 videos en el procesador: se quitó `gstreamer1.0-vaapi`, que
+dibujaba mal en Intel/Wayland); F = pantalla completa del reproductor, F11 = toda la caja.
+NexFluid `caja.28`: `NexButtonGroup` (propuesta, rama sugerencias; radio por esquina en membranas,
+`--nx-r-tl/tr/br/bl`) e iconos solo de la caja (`plus-10s`, `minus-10s`, `speed-1`…`speed-2`,
+`bracket-left/right`, `last-30s`) en `jesjack/feat/caja-v3`. Ramas de NexFluid sin subir todavía.

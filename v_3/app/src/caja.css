@@ -656,29 +656,42 @@ body,
 .grab__mes button { width: 30px; height: 30px; font-size: 1.2rem; }
 .grab__mes button:hover:not(:disabled), .grab__dia:hover:not(:disabled) { background: var(--nx-accent-soft); }
 .grab__mes button:disabled { opacity: 0.3; cursor: default; }
-.grab__dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.grab__dias { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px 0; text-align: center; }
 .grab__semana { font-size: 0.7rem; color: var(--nx-fg-subtle); padding: 2px 0; }
 .grab__dia { height: 26px; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
 .grab__dia:disabled { color: var(--nx-fg-subtle); opacity: 0.45; cursor: default; }
-.grab__dia[data-grabado] { font-weight: 700; color: var(--nx-accent); }
+/* Días grabados: una banda continua por cada racha de días seguidos (como la v2); solo se redondea
+   donde empieza o acaba la racha, o donde cambia de semana. */
+.grab__dia[data-grabado] { font-weight: 700; color: var(--nx-accent); background: var(--nx-accent-soft); border-radius: 0; }
+.grab__dia[data-grabado][data-ini] { border-top-left-radius: 13px; border-bottom-left-radius: 13px; }
+.grab__dia[data-grabado][data-fin] { border-top-right-radius: 13px; border-bottom-right-radius: 13px; }
+.grab__dia[data-grabado]:hover:not(:disabled) { background: color-mix(in srgb, var(--nx-accent) 28%, transparent); }
 .grab__dia[data-hoy] { box-shadow: inset 0 0 0 1px var(--nx-accent); }
-.grab__dia[data-elegido] { background: var(--nx-accent); color: var(--nx-accent-fg, #fff); }
+.grab__dia[data-elegido], .grab__dia[data-elegido]:hover:not(:disabled) { background: var(--nx-accent); color: var(--nx-accent-fg, #fff); }
 .grab__atajos { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; font-size: 0.75rem; color: var(--nx-fg-muted); }
 .grab__atajos dt { font-weight: 600; color: var(--nx-fg); white-space: nowrap; }
 .grab__atajos dd { margin: 0; }
-.grab__videos { grid-area: videos; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 4px; min-height: 0; background: #000; border-radius: 10px; overflow: hidden; }
-.grab__videos[data-grande] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+/* El hueco de los videos; dentro, el mosaico siempre en 16:9 (como cada cámara), lo más grande
+   que quepa: así no quedan franjas negras a los lados de cada canal. */
+.grab__videos { grid-area: videos; min-width: 0; min-height: 0; container-type: size; display: grid; place-items: center; }
+.grab__mosaico { position: relative; width: min(100cqw, calc(100cqh * 16 / 9)); aspect-ratio: 16 / 9; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 2px; background: #000; border-radius: 10px; overflow: hidden; }
+.grab__mosaico[data-grande] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.grab__cargando { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgb(0 0 0 / 0.72); color: rgb(255 255 255 / 0.85); font-size: 0.95rem; }
+.grab__girando { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgb(255 255 255 / 0.2); border-top-color: #fff; animation: grab-girar 0.9s linear infinite; }
+@keyframes grab-girar { to { transform: rotate(360deg); } }
 .grab__canal { position: relative; margin: 0; min-height: 0; background: #000; overflow: hidden; cursor: zoom-in; user-select: none; }
 .grab__canal[hidden] { display: none; }
 .grab__canal[data-zoom] { cursor: grab; }
 .grab__canal video { width: 100%; height: 100%; object-fit: contain; display: block; transform-origin: 0 0; }
-.grab__canal figcaption { position: absolute; left: 8px; top: 6px; padding: 1px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 0.75rem; pointer-events: none; }
+/* Dos videos por canal (grabaciones): uno encima del otro; solo se ve el activo. */
+.grab__canal[data-dobles] video { position: absolute; inset: 0; }
+.grab__canal[data-dobles] video:not([data-activo]) { visibility: hidden; }
+.grab__canal figcaption { position: absolute; left: 8px; top: 6px; z-index: 1; padding: 1px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 0.75rem; pointer-events: none; }
 .grab__estado { position: absolute; inset: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px; text-align: center; color: rgb(255 255 255 / 0.8); font-size: 0.9rem; pointer-events: none; }
 .grab__estado small { color: rgb(255 255 255 / 0.55); font-size: 0.75rem; }
 .grab__controles { grid-area: controles; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.grab__grupo { display: flex; align-items: center; gap: 4px; }
 .grab__reproducir { min-width: 52px; }
-.grab__velocidad { min-width: 54px; font-variant-numeric: tabular-nums; }
+.grab__velocidad { min-width: 64px; }
 .grab__reloj { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.15rem; white-space: nowrap; }
 .grab__reloj small { font-weight: 500; font-size: 0.85rem; color: var(--nx-fg-muted); }
 .grab__reloj em { font-style: normal; font-weight: 400; font-size: 0.8rem; color: var(--nx-fg-muted); }
@@ -697,6 +710,9 @@ body,
 .grab__fila > span { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--nx-accent) 75%, transparent); min-width: 1px; }
 .grab__fila[data-error] { background: repeating-linear-gradient(45deg, transparent 0 4px, color-mix(in srgb, var(--nx-danger) 30%, transparent) 4px 8px); }
 .grab__cabezal { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--nx-danger); pointer-events: none; }
+.grab__ir-cabezal { position: absolute; top: 50%; z-index: 2; transform: translateY(-50%); border: 0; padding: 2px 8px; border-radius: 6px; background: var(--nx-danger); color: #fff; font: inherit; font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 6px rgb(0 0 0 / 0.25); }
+.grab__ir-cabezal[data-lado='antes'] { left: 4px; }
+.grab__ir-cabezal[data-lado='despues'] { right: 4px; }
 .grab__sobre { position: absolute; top: 1px; transform: translateX(-50%); padding: 0 6px; border-radius: 5px; background: var(--nx-fg); color: var(--nx-bg); font-size: 0.7rem; font-weight: 600; pointer-events: none; white-space: nowrap; z-index: 1; }
 .grab__aviso { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
