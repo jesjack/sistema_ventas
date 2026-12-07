@@ -11,8 +11,12 @@ import { invoke } from '@tauri-apps/api/core'
 export const CANALES = [1, 2, 3, 4] as const
 /** Largo de un bloque, en una rejilla fija (así se reaprovechan al volver a pasar). */
 export const BLOQUE_MS = 30_000
-/** Se pide el siguiente bloque cuando al actual le queda menos que esto (de video, no de reloj). */
-const ADELANTO_MS = 20_000
+/**
+ * Cuánto video se pide por adelantado (de video, no de reloj). Casi todos los bloques bajan en
+ * 1.5–2 s, pero a veces el DVR tarda casi un minuto en uno (registro del 2026-12-07): con solo el
+ * siguiente bloque pedido, eso detenía los cuatro canales.
+ */
+const ADELANTO_MS = 75_000
 /** Más desfase que esto entre un `<video>` y el reloj, y se corrige. */
 const TOLERANCIA_S = 0.35
 
@@ -170,7 +174,7 @@ export class Reproductor {
 
   /** Recordar solo los bloques recientes (los archivos viejos los borra la caja). */
   private recortarListos() {
-    while (this.listos.size > 12) this.listos.delete(this.listos.keys().next().value!)
+    while (this.listos.size > 32) this.listos.delete(this.listos.keys().next().value!)
   }
 
   private paso() {
@@ -213,9 +217,10 @@ export class Reproductor {
         par.forEach(vaciar)
         continue
       }
-      // El siguiente, por adelantado.
-      const siguiente = b.fin - t < ADELANTO_MS * Math.max(1, this.velocidad) ? bloquePara(this.tramos.get(canal) ?? [], b.fin) : null
-      if (siguiente) this.pedir(canal, siguiente, false)
+      // Los siguientes, por adelantado (en orden: el más cercano primero).
+      const horizonte = t + ADELANTO_MS * Math.max(1, this.velocidad)
+      const siguiente = bloquePara(this.tramos.get(canal) ?? [], b.fin)
+      for (let s = siguiente; s && s.inicio < horizonte; s = bloquePara(this.tramos.get(canal) ?? [], s.fin)) this.pedir(canal, s, false)
       const v = elegir(par, clave)
       if (!v) continue
       if (v.dataset.clave !== clave) {

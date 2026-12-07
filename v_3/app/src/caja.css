@@ -685,7 +685,8 @@ body,
 .grab__canal video { width: 100%; height: 100%; object-fit: contain; display: block; transform-origin: 0 0; }
 /* Dos videos por canal (grabaciones): uno encima del otro; solo se ve el activo. */
 .grab__canal[data-dobles] video { position: absolute; inset: 0; }
-.grab__canal[data-dobles] video:not([data-activo]) { visibility: hidden; }
+.grab__canal[data-dobles] video:not([data-activo]) { opacity: 0; }
+.grab__canal[data-dobles] video[data-activo] { z-index: 1; }
 .grab__canal figcaption { position: absolute; left: 8px; top: 6px; z-index: 1; padding: 1px 8px; border-radius: 6px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 0.75rem; pointer-events: none; }
 .grab__estado { position: absolute; inset: 0; margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px; text-align: center; color: rgb(255 255 255 / 0.8); font-size: 0.9rem; pointer-events: none; }
 .grab__estado small { color: rgb(255 255 255 / 0.55); font-size: 0.75rem; }

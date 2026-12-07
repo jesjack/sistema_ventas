@@ -557,9 +557,14 @@ export function PanelGrabaciones() {
             aria-label="Marcar el fin del clip"
             title="Marcar el fin del clip aquí (])"
           />
-          <NexButton density="compact" onClick={guardarClip} disabled={!canales || marcas.inicio === null} iconStart={<IconoGuardar />}>
-            Guardar clip…
-          </NexButton>
+          <NexButton
+            density="compact"
+            onClick={guardarClip}
+            disabled={!canales || marcas.inicio === null}
+            iconStart={<IconoGuardar />}
+            aria-label="Guardar el clip"
+            title="Guardar el clip entre las marcas [ ]"
+          />
           <NexButton
             density="compact"
             onClick={guardarUltimos}
@@ -583,9 +588,14 @@ export function PanelGrabaciones() {
             Guardando… {Math.round(fraccion(exportacion) * 100)} %
           </NexButton>
         )}
-        <NexButton density="compact" appearance="ghost" onClick={pantallaCompleta} iconStart={<IconoPantalla />} title="Pantalla completa (F)">
-          {completa ? 'Salir' : 'Pantalla completa'}
-        </NexButton>
+        <NexButton
+          density="compact"
+          appearance="ghost"
+          onClick={pantallaCompleta}
+          iconStart={<IconoPantalla />}
+          aria-label={completa ? 'Salir de pantalla completa' : 'Pantalla completa'}
+          title={completa ? 'Salir de pantalla completa (F o Esc)' : 'Pantalla completa (F)'}
+        />
         <span className="grab__reloj" aria-live="off">
           {canales ? (
             <>

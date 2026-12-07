@@ -176,9 +176,14 @@ export function PanelVivo() {
         <span className="caja__nota">
           Doble clic agranda un canal · rueda acerca la imagen · F pantalla completa · Esc vuelve.
         </span>
-        <NexButton density="compact" appearance="ghost" onClick={() => setCompleta((c) => !c)} iconStart={<IconoPantalla />} title="Pantalla completa (F)">
-          {completa ? 'Salir' : 'Pantalla completa'}
-        </NexButton>
+        <NexButton
+          density="compact"
+          appearance="ghost"
+          onClick={() => setCompleta((c) => !c)}
+          iconStart={<IconoPantalla />}
+          aria-label={completa ? 'Salir de pantalla completa' : 'Pantalla completa'}
+          title={completa ? 'Salir de pantalla completa (F o Esc)' : 'Pantalla completa (F)'}
+        />
       </div>
     </div>
   )

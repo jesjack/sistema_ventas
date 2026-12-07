@@ -13,8 +13,8 @@ use camaras::grabaciones::{self, Bloque, Bloques};
 use camaras::servidor::Servidor;
 use serde::Serialize;
 
-/// Bloques MP4 que se conservan (4 canales × anterior, actual, siguiente y uno de sobra).
-const CONSERVAR: usize = 16;
+/// Bloques MP4 que se conservan: 4 canales × (el actual, el anterior y ~3 pedidos por adelantado), con holgura.
+const CONSERVAR: usize = 32;
 
 struct Abierto {
     embudo: Embudo<Dvr>,
