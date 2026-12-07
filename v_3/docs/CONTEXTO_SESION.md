@@ -482,3 +482,13 @@ dibujaba mal en Intel/Wayland); F = pantalla completa del reproductor, F11 = tod
 NexFluid `caja.28`: `NexButtonGroup` (propuesta, rama sugerencias; radio por esquina en membranas,
 `--nx-r-tl/tr/br/bl`) e iconos solo de la caja (`plus-10s`, `minus-10s`, `speed-1`…`speed-2`,
 `bracket-left/right`, `last-30s`) en `jesjack/feat/caja-v3`. Ramas de NexFluid sin subir todavía.
+
+**DVR trabado el 2026-12-07 (~14:34–14:47 hora local).** Primero descargas de 57–65 s (dos canales a
+la vez), luego una que falló tras 139 s, y tras reiniciar la app de desarrollo (cortando descargas)
+el DVR dejó de contestar (conexiones TCP abiertas, sin respuesta HTTP ni RTSP). No fueron dos cajas:
+el candado `/var/lib/sistema-ventas/dvr.lock` es de toda la PC. Hipótesis sin confirmar: (1) sesiones
+de reproducción que el DVR no libera al cortar descargas a medias (cada salto las cortaba); (2) disco
+del DVR; (3) otro cliente (celular, monitor del DVR, visor v2). Desde entonces, cancelar ya no corta
+una descarga de bloque empezada (solo quita de la cola y evita reintentos). Pendiente: con el DVR de
+vuelta y el usuario presente, leer su registro interno y el estado del disco. Evitar reiniciar la app
+de desarrollo (cambios en Rust) con la vista de Cámaras abierta.

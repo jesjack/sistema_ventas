@@ -206,7 +206,12 @@ impl Bloques {
             return Ok(bloque(true));
         }
         let dav = self.carpeta.join(format!("{archivo}.dav"));
-        let bytes = embudo.descargar(prioridad, cancelar, |d| d.descargar_dav(canal, desde, hasta, &dav, cancelar));
+        // Cancelar (un salto, salir de la vista) quita de la cola lo que no ha empezado y evita
+        // reintentos, pero NO corta una descarga ya empezada: dura 1.5–2 s y el bloque se aprovecha.
+        // Cortarlas a medias puede dejar sesiones de reproducción abiertas en el DVR; el 2026-12-07
+        // se trabó tras muchas descargas cortadas (hipótesis, ver CONTEXTO_SESION §12).
+        static NUNCA: AtomicBool = AtomicBool::new(false);
+        let bytes = embudo.descargar(prioridad, cancelar, |d| d.descargar_dav(canal, desde, hasta, &dav, &NUNCA));
         let resultado = match bytes {
             Ok(0) => Ok(bloque(false)),
             Ok(_) => {
