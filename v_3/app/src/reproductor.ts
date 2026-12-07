@@ -70,6 +70,36 @@ function vaciar(v: HTMLVideoElement | undefined) {
 
 type Resultado = { url: string } | { error: string }
 
+/**
+ * Tapa un `<video>` con una copia de su cuadro actual hasta que vuelva a avanzar (o 1.5 s como
+ * máximo). Al cambiar `playbackRate`, GStreamer vacía su búfer y WebKit pinta negro un instante.
+ */
+function congelar(v: HTMLVideoElement) {
+  if (v.readyState < 2 || !v.videoWidth || !v.parentElement) return
+  const lienzo = document.createElement('canvas')
+  lienzo.width = v.videoWidth
+  lienzo.height = v.videoHeight
+  try {
+    lienzo.getContext('2d')?.drawImage(v, 0, 0)
+  } catch {
+    return
+  }
+  lienzo.className = 'grab__congelado'
+  lienzo.style.transform = v.style.transform
+  v.after(lienzo)
+  const desde = v.currentTime
+  const quitar = () => {
+    v.removeEventListener('timeupdate', alAvanzar)
+    window.clearTimeout(limite)
+    lienzo.remove()
+  }
+  const alAvanzar = () => {
+    if (Math.abs(v.currentTime - desde) > 0.02) window.setTimeout(quitar, 60)
+  }
+  v.addEventListener('timeupdate', alAvanzar)
+  const limite = window.setTimeout(quitar, 1500)
+}
+
 type Par = [HTMLVideoElement | undefined, HTMLVideoElement | undefined]
 
 /** El `<video>` que muestra el bloque `clave`: el que ya lo tiene o, si ninguno, el que no está activo. */
@@ -149,7 +179,16 @@ export class Reproductor {
   }
 
   ponerVelocidad(v: number) {
+    if (v === this.velocidad) return
     this.velocidad = v
+    // Se cambia aquí (no en el siguiente paso) y tapando el cuadro actual: sin destello negro.
+    for (const par of this.videos.values()) {
+      for (const video of par) {
+        if (!video?.dataset.clave) continue
+        if (video.dataset.activo) congelar(video)
+        video.playbackRate = v
+      }
+    }
     this.avisar()
   }
 
