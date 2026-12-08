@@ -287,6 +287,36 @@ fn centavos(cent: &str) -> Vec<u8> {
     b
 }
 
+/// La leyenda a la izquierda de TOTAL, RECIBIDO y CAMBIO (un renglón junto a cada uno), con la
+/// letra del encabezado (pedido de la tienda, 2026-12-08).
+const LEYENDA_TOTALES: [&str; 3] = ["No se aceptan", "cambios ni", "devoluciones"];
+/// Cuántas letras de ancho ocupa la leyenda (el resto del renglón: rótulo de 10 e importe de 9).
+const LETRAS_LEYENDA: usize = 13;
+
+/// Un renglón de texto como imagen dentro del renglón (`ESC * 33`, 24 puntos de alto y
+/// `letras` × 12 de ancho), alineado a la izquierda. `None` si no se pudo dibujar.
+fn texto_en_renglon(texto: &str, px: u32, letras: usize) -> Option<Vec<u8>> {
+    use crate::etiqueta::{Mapa, Texto};
+    let ancho = letras * 12;
+    let biblioteca = freetype::Library::init().ok()?;
+    let cara = biblioteca.new_memory_face(std::rc::Rc::new(FUENTE_ENCABEZADO.to_vec()), 0).ok()?;
+    let mut tamano = px;
+    let mut t = Texto::nuevo(&cara, texto, tamano).ok()?;
+    while tamano > 8 && t.largo > ancho as f64 {
+        tamano -= 1;
+        t = Texto::nuevo(&cara, texto, tamano).ok()?;
+    }
+    let mut mapa = Mapa::blanco(ancho, 24);
+    t.dibujar(&mut mapa, 0, 0);
+    let mut b = vec![ESC, b'*', 33, (ancho & 0xFF) as u8, (ancho >> 8) as u8];
+    for x in 0..ancho {
+        for byte in 0..3 {
+            b.push((0..8).filter(|bit| mapa.en(x, byte * 8 + bit)).fold(0u8, |v, bit| v | (0x80 >> bit)));
+        }
+    }
+    Some(b)
+}
+
 /// " $1250" + centavos: `ancho + 1` letras (como "$" y el importe con `ancho` letras, punto
 /// incluido), alineado a la derecha, para que los $ y las cifras queden en columna.
 fn importe(v: f64, ancho: usize) -> Vec<u8> {
@@ -332,8 +362,12 @@ pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido
     }
     // Sin rayas entre los productos y los totales ni antes de la tarjeta (pedido de la tienda).
     b.linea("");
-    for (rotulo, v) in [("TOTAL:", total), ("RECIBIDO:", recibido), ("CAMBIO:", cambio)] {
-        b.0.extend(cp850(&format!("{rotulo:>w$}", w = ANCHO - 9)));
+    for ((rotulo, v), leyenda) in [("TOTAL:", total), ("RECIBIDO:", recibido), ("CAMBIO:", cambio)].into_iter().zip(LEYENDA_TOTALES) {
+        match texto_en_renglon(leyenda, ENCABEZADO_PX, LETRAS_LEYENDA) {
+            Some(img) => b.0.extend(img),
+            None => b.0.extend(cp850(&format!("{leyenda:<LETRAS_LEYENDA$}"))),
+        }
+        b.0.extend(cp850(&format!("{rotulo:>w$}", w = ANCHO - 9 - LETRAS_LEYENDA)));
         b.0.extend(importe(v, 8));
         b.0.push(b'\n');
     }
@@ -443,13 +477,15 @@ mod pruebas {
         let fila = |p: &str, precio: f64, cantidad: i64| FilaCarrito { producto: p.into(), precio, cantidad, subtotal: precio * cantidad as f64 };
         let items = [fila("faja", 350.5, 1), fila("calcetas", 35.0, 12)];
         let t = ticket_venta(&Tienda::default(), &items, 770.5, 1000.0, 229.5, cuando, false);
-        // Se cambia cada imagen de centavos (ESC * 33 24 0 + 72 bytes) por "##" y se miden los renglones.
+        // Se cambia cada imagen dentro del renglón (ESC * 33 nL nH + 3 bytes por columna) por un
+        // "#" cada 12 columnas (una letra) y se miden los renglones.
         let mut texto = Vec::new();
         let mut k = 0;
         while k < t.len() {
-            if t[k..].starts_with(&[ESC, b'*', 33, 24, 0]) {
-                texto.extend(b"##");
-                k += 5 + 72;
+            if t[k..].starts_with(&[ESC, b'*', 33]) {
+                let columnas = t[k + 3] as usize + 256 * t[k + 4] as usize;
+                texto.extend(std::iter::repeat_n(b'#', columnas / 12));
+                k += 5 + 3 * columnas;
             } else {
                 texto.push(t[k]);
                 k += 1;
@@ -463,6 +499,6 @@ mod pruebas {
         }
         assert!(renglones[0].starts_with(&[b' ', b' ', b'1', b' ', 0x9E, b' ', b' ', b'$', b' ', b'3', b'5', b'0', b'#', b'#']));
         assert!(renglones[1].starts_with(b" 12 \x9e  $  35##"));
-        assert!(renglones[2].ends_with(b"TOTAL: $  770##") && renglones[2].starts_with(b"    "), "{:?}", String::from_utf8_lossy(renglones[2]));
+        assert!(renglones[2].ends_with(b"TOTAL: $  770##") && renglones[2].starts_with(b"#############    "), "{:?}", String::from_utf8_lossy(renglones[2]));
     }
 }
