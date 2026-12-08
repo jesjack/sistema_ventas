@@ -104,6 +104,33 @@ pub fn coincide(nombre: &str, texto: &str) -> bool {
     sin_acentos(nombre).contains(&buscado) || iniciales(nombre).starts_with(&sin_espacios)
 }
 
+/// Qué tan bien coincide (menor es mejor), para ordenar lo que `coincide`: el nombre exacto, las
+/// iniciales exactas ("pm" → "pantalón de mezclilla" antes que "pantalón de mezclilla cargo"),
+/// el nombre que empieza así, las iniciales que empiezan así (las más cortas antes), una palabra
+/// que empieza así y, al final, lo que solo lo contiene.
+fn rango(nombre: &str, texto: &str) -> (u8, usize) {
+    let buscado = sin_acentos(texto.trim());
+    let sin_espacios: String = buscado.chars().filter(|c| *c != ' ').collect();
+    let nombre = sin_acentos(nombre);
+    let ini = iniciales(&nombre);
+    let nivel = if buscado.is_empty() {
+        0
+    } else if nombre == buscado {
+        0
+    } else if ini == sin_espacios {
+        1
+    } else if nombre.starts_with(&buscado) {
+        2
+    } else if ini.starts_with(&sin_espacios) {
+        3
+    } else if nombre.match_indices(&buscado).any(|(i, _)| i == 0 || nombre[..i].ends_with(' ')) {
+        4
+    } else {
+        5
+    };
+    (nivel, nombre.split_whitespace().count())
+}
+
 fn ahora_local() -> String {
     Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
@@ -119,10 +146,14 @@ impl Base {
         Ok(filas.collect::<Result<_, _>>()?)
     }
 
-    /// Los productos que coinciden con lo escrito (ver `coincide`), en orden alfabético, hasta
-    /// `limite`.
+    /// Los productos que coinciden con lo escrito (ver `coincide`), los que mejor coinciden
+    /// primero (ver `rango`; a igual rango, los de menos palabras y luego en orden alfabético),
+    /// hasta `limite`.
     pub fn buscar_productos(&self, texto: &str, limite: usize) -> Result<Vec<Producto>, ErrorBase> {
-        Ok(self.productos()?.into_iter().filter(|p| coincide(&p.nombre, texto)).take(limite).collect())
+        let mut lista: Vec<_> = self.productos()?.into_iter().filter(|p| coincide(&p.nombre, texto)).map(|p| (rango(&p.nombre, texto), p)).collect();
+        // Estable: lo de igual rango queda en el orden alfabético de `productos`.
+        lista.sort_by_key(|(r, _)| *r);
+        Ok(lista.into_iter().take(limite).map(|(_, p)| p).collect())
     }
 
     /// Agrega un producto (en minúsculas, sin espacios en los extremos). Devuelve su id.
@@ -224,4 +255,22 @@ impl Base {
 
 fn fila_codigo(f: &rusqlite::Row<'_>) -> rusqlite::Result<CodigoBarras> {
     Ok(CodigoBarras { id: f.get(0)?, codigo: f.get(1)?, producto_id: f.get(2)?, producto: f.get(3)?, precio: f.get(4)?, creado_en: f.get(5)? })
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn lo_que_mejor_coincide_sale_primero() {
+        let mut b = Base::en_memoria_v3().unwrap();
+        for n in ["pantalón de mezclilla cargo", "pantalón de mezclilla", "playera manga larga", "pantalón de mezclilla acampanado", "camisa para mujer"] {
+            b.agregar_producto(n, None).unwrap();
+        }
+        let nombres = |t: &str| b.buscar_productos(t, 8).unwrap().into_iter().map(|p| p.nombre).collect::<Vec<_>>();
+        assert_eq!(nombres("pm"), ["pantalón de mezclilla", "playera manga larga", "pantalón de mezclilla acampanado", "pantalón de mezclilla cargo"]);
+        assert_eq!(nombres("pantalon de mezclilla")[0], "pantalón de mezclilla");
+        // Una palabra que empieza así va antes que lo que solo la contiene.
+        assert_eq!(nombres("ca"), ["camisa para mujer", "pantalón de mezclilla cargo", "pantalón de mezclilla acampanado"]);
+    }
 }
