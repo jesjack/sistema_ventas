@@ -92,6 +92,74 @@ impl Buffer {
     }
 }
 
+/// Ancho del ticket en letras (58 mm, letra A de 12 puntos).
+const ANCHO: usize = 32;
+
+/// Dígitos de 5×7 para los centavos (cada renglón, los 5 bits bajos; el alto a la izquierda).
+const DIGITOS: [[u8; 7]; 10] = [
+    [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+    [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E],
+    [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F],
+    [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E],
+    [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02],
+    [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E],
+    [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E],
+    [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+    [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E],
+    [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C],
+];
+
+/// Los centavos en superíndice subrayados, como imagen dentro del renglón (`ESC * 33`: 24×24
+/// puntos, el ancho de dos letras, columnas de 3 bytes con el bit alto arriba). Cada dígito de 5×7
+/// se dibuja de 7×9 (sus puntos separados ×1.25 y ×1.17, pintados de 2×2 para un trazo parejo),
+/// los dos juntos y centrados, con una raya debajo. Elegido por la tienda el 2026-12-08 entre
+/// varias muestras impresas (`examples/muestra_alineado.rs`).
+fn centavos(cent: &str) -> Vec<u8> {
+    const SEPARACION: usize = 2;
+    let (ex, ey) = (1.25f32, 1.17f32);
+    let ancho = (4.0 * ex).round() as usize + 2;
+    let alto = (6.0 * ey).round() as usize + 2;
+    let inicio = (24 - (2 * ancho + SEPARACION)) / 2;
+    let fin = inicio + 2 * ancho + SEPARACION;
+    let mut puntos = [[false; 24]; 24];
+    for (k, d) in cent.chars().take(2).enumerate() {
+        let g = DIGITOS[d.to_digit(10).unwrap_or(0) as usize];
+        let x0 = inicio + k * (ancho + SEPARACION);
+        for (fila, bits) in g.iter().enumerate() {
+            for col in 0..5 {
+                if bits & (0x10 >> col) != 0 {
+                    let (x, y) = (x0 + (col as f32 * ex).round() as usize, 1 + (fila as f32 * ey).round() as usize);
+                    for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                        puntos[y + dy][x + dx] = true;
+                    }
+                }
+            }
+        }
+    }
+    let y = 1 + alto + 2;
+    for x in inicio.saturating_sub(1)..(fin + 1).min(24) {
+        puntos[y][x] = true;
+        puntos[y + 1][x] = true;
+    }
+    let mut b = vec![ESC, b'*', 33, 24, 0];
+    for x in 0..24 {
+        for byte in 0..3 {
+            b.push((0..8).filter(|bit| puntos[byte * 8 + bit][x]).fold(0u8, |v, bit| v | (0x80 >> bit)));
+        }
+    }
+    b
+}
+
+/// " $1250" + centavos: `ancho + 1` letras (como "$" y el importe con `ancho` letras, punto
+/// incluido), alineado a la derecha, para que los $ y las cifras queden en columna.
+fn importe(v: f64, ancho: usize) -> Vec<u8> {
+    let s = format!("{v:>ancho$.2}");
+    let (entero, cent) = s.split_at(s.len() - 3);
+    let mut b = cp850(&format!(" ${entero}"));
+    b.extend(centavos(&cent[1..]));
+    b
+}
+
 /// El ticket de una venta. `abrir_cajon`: la v2 siempre lo abre al imprimir; con tarjeta, no.
 pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido: f64, cambio: f64, cuando: NaiveDateTime, abrir_cajon: bool) -> Vec<u8> {
     let mut b = Buffer::nuevo();
@@ -107,15 +175,25 @@ pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido
     b.linea("");
     b.linea(&cuando.format("%d/%m/%Y  %H:%M:%S").to_string());
     b.linea(LINEA);
+    // "  2 × $120⁰⁰        = $240⁰⁰": cantidad (3), precio (7) y subtotal (8) a la derecha de su
+    // columna; el = y el subtotal pegados a la orilla derecha; los $ de los totales, bajo los de
+    // los subtotales.
+    let (izquierda, derecha) = (3 + 3 + 8, 3 + 8);
     for i in items {
         // En mayúsculas solo en el ticket (los nombres se capturan a mano).
         b.linea(&i.producto.to_uppercase());
-        b.linea(&format!("  {} x ${:.2} = ${:.2}", i.cantidad, i.precio, i.subtotal));
+        b.0.extend(cp850(&format!("{:>3} × ", i.cantidad)));
+        b.0.extend(importe(i.precio, 7));
+        b.0.extend(cp850(&format!("{}=", " ".repeat(ANCHO - izquierda - derecha + 1))));
+        b.0.extend(importe(i.subtotal, 8));
+        b.0.push(b'\n');
     }
     b.linea(LINEA);
-    b.linea(&format!("TOTAL: ${total:.2}"));
-    b.linea(&format!("RECIBIDO: ${recibido:.2}"));
-    b.linea(&format!("CAMBIO: ${cambio:.2}"));
+    for (rotulo, v) in [("TOTAL:", total), ("RECIBIDO:", recibido), ("CAMBIO:", cambio)] {
+        b.0.extend(cp850(&format!("{rotulo:<w$}", w = ANCHO - 9)));
+        b.0.extend(importe(v, 8));
+        b.0.push(b'\n');
+    }
     b.linea(LINEA);
     b.0.push(10);
     if let Some(qr) = &tienda.qr {
@@ -173,7 +251,7 @@ mod pruebas {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
     }
 
-    /// Los bytes de la v2 contra los de la v3, ticket por ticket (con encabezado, logo y QR de prueba).
+    /// Los bytes de la v2 contra los de la v3: el corte y el cajón (con encabezado, logo y QR de prueba).
     #[test]
     fn tickets_identicos_a_la_v2() {
         let casos: Value = serde_json::from_str(include_str!("../pruebas_v2/tickets_v2.json")).unwrap();
@@ -185,16 +263,9 @@ mod pruebas {
             qr: Some(Imagen { ancho_bytes: qr["ancho_bytes"].as_u64().unwrap() as u16, alto: qr["alto"].as_u64().unwrap() as u16, datos: hex(qr["hex"].as_str().unwrap()) }),
         };
         let cuando = NaiveDate::from_ymd_opt(2026, 11, 26).unwrap().and_hms_opt(17, 44, 3).unwrap();
-        for v in casos["ventas"].as_array().unwrap() {
-            let items: Vec<FilaCarrito> = v["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|i| FilaCarrito { producto: i[0].as_str().unwrap().into(), precio: i[1].as_f64().unwrap(), cantidad: i[2].as_i64().unwrap(), subtotal: i[3].as_f64().unwrap() })
-                .collect();
-            let v3 = ticket_venta(&tienda, &items, v["total"].as_f64().unwrap(), v["recibido"].as_f64().unwrap(), v["cambio"].as_f64().unwrap(), cuando, true);
-            assert_eq!(v3, hex(v["hex"].as_str().unwrap()), "venta {:?}", v["items"]);
-        }
+        // El de venta ya no es como el de la v2 (alineado, con × y centavos en superíndice desde
+        // 2026-12-08): ver `el_ticket_de_venta_queda_alineado`.
+        let _ = &tienda;
         for c in casos["cortes"].as_array().unwrap() {
             let cambio: Vec<PiezaCambio> = c["cambio"]
                 .as_array()
@@ -216,5 +287,36 @@ mod pruebas {
         assert!(!t.windows(2).any(|w| w == [ESC, 112]), "sin ESC p");
         assert!(t.windows(4).any(|w| w == b"FAJA"));
         assert_eq!(cp850("ñ€"), [0xA4, b'?']);
+    }
+
+    /// Cada renglón de importes mide 32 letras (la imagen de los centavos cuenta como 2) y los $
+    /// caen en la misma columna.
+    #[test]
+    fn el_ticket_de_venta_queda_alineado() {
+        let cuando = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(9, 0, 0).unwrap();
+        let fila = |p: &str, precio: f64, cantidad: i64| FilaCarrito { producto: p.into(), precio, cantidad, subtotal: precio * cantidad as f64 };
+        let items = [fila("faja", 350.5, 1), fila("calcetas", 35.0, 12)];
+        let t = ticket_venta(&Tienda::default(), &items, 770.5, 1000.0, 229.5, cuando, false);
+        // Se cambia cada imagen de centavos (ESC * 33 24 0 + 72 bytes) por "##" y se miden los renglones.
+        let mut texto = Vec::new();
+        let mut k = 0;
+        while k < t.len() {
+            if t[k..].starts_with(&[ESC, b'*', 33, 24, 0]) {
+                texto.extend(b"##");
+                k += 5 + 72;
+            } else {
+                texto.push(t[k]);
+                k += 1;
+            }
+        }
+        let renglones: Vec<&[u8]> = texto.split(|b| *b == b'\n').filter(|l| l.contains(&b'$')).collect();
+        assert_eq!(renglones.len(), 5, "2 productos y 3 totales");
+        for l in &renglones {
+            assert_eq!(l.len(), 32, "{:?}", String::from_utf8_lossy(l));
+            assert_eq!(l.iter().rposition(|b| *b == b'$'), Some(24), "{:?}", String::from_utf8_lossy(l));
+        }
+        assert!(renglones[0].starts_with(&[b' ', b' ', b'1', b' ', 0x9E, b' ', b' ', b'$', b' ', b'3', b'5', b'0', b'#', b'#']));
+        assert!(renglones[1].starts_with(b" 12 \x9e  $  35##"));
+        assert!(renglones[2].starts_with(b"TOTAL:"));
     }
 }
