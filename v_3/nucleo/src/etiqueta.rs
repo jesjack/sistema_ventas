@@ -159,12 +159,12 @@ impl Mapa {
     pub fn en(&self, x: usize, y: usize) -> bool {
         self.negro[y * self.ancho + x]
     }
-    fn pintar(&mut self, x: i64, y: i64) {
+    pub(crate) fn pintar(&mut self, x: i64, y: i64) {
         if x >= 0 && y >= 0 && (x as usize) < self.ancho && (y as usize) < self.alto {
             self.negro[y as usize * self.ancho + x as usize] = true;
         }
     }
-    fn rectangulo(&mut self, x0: i64, y0: i64, x1: i64, y1: i64) {
+    pub(crate) fn rectangulo(&mut self, x0: i64, y0: i64, x1: i64, y1: i64) {
         for y in y0..=y1 {
             for x in x0..=x1 {
                 self.pintar(x, y);

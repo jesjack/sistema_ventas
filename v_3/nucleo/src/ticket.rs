@@ -92,18 +92,25 @@ impl Buffer {
     }
 }
 
-/// La fuente del encabezado (dirección, RFC…) dibujado como imagen: más chico que la letra de la
-/// impresora (la única que tiene: 12×24), en negritas para que la térmica no lo deje ralo.
-const FUENTE_ENCABEZADO: &[u8] = include_bytes!("../fuentes/DejaVuSans-Bold.ttf");
+/// La fuente del encabezado (dirección, RFC…) dibujado como imagen: más chico y más fino que la
+/// letra de la impresora (la única que tiene: 12×24). Elegida por la tienda el 2026-12-08 entre
+/// muestras impresas (normal, no negrita, de 19 puntos).
+const FUENTE_ENCABEZADO: &[u8] = include_bytes!("../fuentes/DejaVuSans.ttf");
+const FUENTE_NEGRITA: &[u8] = include_bytes!("../fuentes/DejaVuSans-Bold.ttf");
 /// Su tamaño en puntos de la impresora (la letra de la impresora mide 24 de alto).
-pub const ENCABEZADO_PX: u32 = 16;
+pub const ENCABEZADO_PX: u32 = 19;
 
 /// Renglones centrados como imagen de 384 puntos de ancho (para `GS v 0`), con FreeType en
 /// monocromático (ver `etiqueta::Texto`). El renglón que no cabe se achica hasta caber.
 pub fn texto_como_imagen(lineas: &[String], px: u32) -> Result<Imagen, String> {
+    texto_como_imagen_con(FUENTE_ENCABEZADO, lineas, px)
+}
+
+/// Como [`texto_como_imagen`], con otra fuente (para probar).
+pub fn texto_como_imagen_con(fuente: &[u8], lineas: &[String], px: u32) -> Result<Imagen, String> {
     use crate::etiqueta::{Mapa, Texto};
     let biblioteca = freetype::Library::init().map_err(|e| e.to_string())?;
-    let cara = biblioteca.new_memory_face(std::rc::Rc::new(FUENTE_ENCABEZADO.to_vec()), 0).map_err(|e| e.to_string())?;
+    let cara = biblioteca.new_memory_face(std::rc::Rc::new(fuente.to_vec()), 0).map_err(|e| e.to_string())?;
     let ancho = ANCHO_LOGO * 8;
     let alto_renglon = (px as f64 * 1.3).round() as usize;
     let mut mapa = Mapa::blanco(ancho, alto_renglon * lineas.len() + 2);
@@ -116,15 +123,105 @@ pub fn texto_como_imagen(lineas: &[String], px: u32) -> Result<Imagen, String> {
         }
         t.dibujar(&mut mapa, ((ancho as f64 - t.largo) / 2.0).floor() as i64, (i * alto_renglon) as i64);
     }
-    let mut datos = vec![0u8; ANCHO_LOGO * mapa.alto];
+    Ok(a_imagen(&mapa))
+}
+
+/// Un mapa de 384 de ancho → imagen para `GS v 0`.
+fn a_imagen(mapa: &crate::etiqueta::Mapa) -> Imagen {
+    let bytes = mapa.ancho.div_ceil(8);
+    let mut datos = vec![0u8; bytes * mapa.alto];
     for y in 0..mapa.alto {
-        for x in 0..ancho {
+        for x in 0..mapa.ancho {
             if mapa.en(x, y) {
-                datos[y * ANCHO_LOGO + x / 8] |= 0x80 >> (x % 8);
+                datos[y * bytes + x / 8] |= 0x80 >> (x % 8);
             }
         }
     }
-    Ok(Imagen { ancho_bytes: ANCHO_LOGO as u16, alto: mapa.alto as u16, datos })
+    Imagen { ancho_bytes: bytes as u16, alto: mapa.alto as u16, datos }
+}
+
+/// El QR guardado (cuadritos de varios puntos) redibujado con cuadritos de `modulo` puntos: se
+/// mide el cuadrito por el buscador de arriba a la izquierda (7 cuadritos de ancho) y se lee el
+/// centro de cada uno. `None` si no parece un QR.
+fn qr_reducido(qr: &Imagen, modulo: usize) -> Option<crate::etiqueta::Mapa> {
+    let ancho = qr.ancho_bytes as usize * 8;
+    let negro = |x: usize, y: usize| qr.datos.get(y * qr.ancho_bytes as usize + x / 8).is_some_and(|b| b & (0x80 >> (x % 8)) != 0);
+    let (x0, y0) = (0..qr.alto as usize).find_map(|y| (0..ancho).find(|&x| negro(x, y)).map(|x| (x, y)))?;
+    let corrida = (x0..ancho).take_while(|&x| negro(x, y0)).count();
+    if corrida < 7 || corrida % 7 != 0 {
+        return None;
+    }
+    let m = corrida / 7;
+    let x1 = (0..ancho).rev().find(|&x| (0..qr.alto as usize).any(|y| negro(x, y)))?;
+    let n = (x1 + 1 - x0) / m;
+    let mut mapa = crate::etiqueta::Mapa::blanco(n * modulo, n * modulo);
+    for j in 0..n {
+        for i in 0..n {
+            if negro(x0 + i * m + m / 2, y0 + j * m + m / 2) {
+                mapa.rectangulo((i * modulo) as i64, (j * modulo) as i64, ((i + 1) * modulo - 1) as i64, ((j + 1) * modulo - 1) as i64);
+            }
+        }
+    }
+    Some(mapa)
+}
+
+/// Una tarjeta de 384 de ancho con marco redondeado: el QR (cuadritos de `modulo` puntos) a la
+/// izquierda y, a la derecha, los renglones `(texto, negrita, tamaño)` centrados.
+pub fn tarjeta_qr(qr: &Imagen, renglones: &[(&str, bool, u32)], modulo: usize) -> Result<Imagen, String> {
+    use crate::etiqueta::{Mapa, Texto};
+    const BORDE: usize = 2;
+    const MARGEN: usize = 10;
+    const RADIO: f64 = 12.0;
+    let q = qr_reducido(qr, modulo).ok_or("El QR guardado no se pudo leer.")?;
+    let ancho = ANCHO_LOGO * 8;
+    let biblioteca = freetype::Library::init().map_err(|e| e.to_string())?;
+    let normal = biblioteca.new_memory_face(std::rc::Rc::new(FUENTE_ENCABEZADO.to_vec()), 0).map_err(|e| e.to_string())?;
+    let negrita = biblioteca.new_memory_face(std::rc::Rc::new(FUENTE_NEGRITA.to_vec()), 0).map_err(|e| e.to_string())?;
+    let x_texto = BORDE + MARGEN + q.ancho + MARGEN;
+    let ancho_texto = ancho - x_texto - MARGEN - BORDE;
+    let mut textos = Vec::new();
+    for &(t, gruesa, px) in renglones {
+        let cara = if gruesa { &negrita } else { &normal };
+        let mut tamano = px;
+        let mut texto = Texto::nuevo(cara, t, tamano)?;
+        while tamano > 8 && texto.largo > ancho_texto as f64 {
+            tamano -= 1;
+            texto = Texto::nuevo(cara, t, tamano)?;
+        }
+        textos.push((texto, (tamano as f64 * 1.25).round() as usize));
+    }
+    let alto_texto: usize = textos.iter().map(|(_, h)| h).sum();
+    let alto = 2 * (BORDE + MARGEN) + q.alto.max(alto_texto);
+    let mut mapa = Mapa::blanco(ancho, alto);
+    // El marco: lo que queda entre dos rectángulos redondeados.
+    let dentro = |x: f64, y: f64, x0: f64, y0: f64, x1: f64, y1: f64, r: f64| {
+        let cx = x.clamp(x0 + r, x1 - r);
+        let cy = y.clamp(y0 + r, y1 - r);
+        x >= x0 && x <= x1 && y >= y0 && y <= y1 && (x - cx).powi(2) + (y - cy).powi(2) <= r * r
+    };
+    let (w, h, b) = (ancho as f64 - 1.0, alto as f64 - 1.0, BORDE as f64);
+    for y in 0..alto {
+        for x in 0..ancho {
+            let (fx, fy) = (x as f64, y as f64);
+            if dentro(fx, fy, 0.0, 0.0, w, h, RADIO) && !dentro(fx, fy, b, b, w - b, h - b, RADIO - b) {
+                mapa.pintar(x as i64, y as i64);
+            }
+        }
+    }
+    let y_qr = (alto - q.alto) / 2;
+    for y in 0..q.alto {
+        for x in 0..q.ancho {
+            if q.en(x, y) {
+                mapa.pintar((BORDE + MARGEN + x) as i64, (y_qr + y) as i64);
+            }
+        }
+    }
+    let mut y = (alto - alto_texto) / 2;
+    for (texto, h) in &textos {
+        texto.dibujar(&mut mapa, x_texto as i64 + ((ancho_texto as f64 - texto.largo) / 2.0).floor() as i64, y as i64);
+        y += h;
+    }
+    Ok(a_imagen(&mapa))
 }
 
 /// Ancho del ticket en letras (58 mm, letra A de 12 puntos).
