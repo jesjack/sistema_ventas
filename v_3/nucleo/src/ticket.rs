@@ -92,6 +92,41 @@ impl Buffer {
     }
 }
 
+/// La fuente del encabezado (dirección, RFC…) dibujado como imagen: más chico que la letra de la
+/// impresora (la única que tiene: 12×24), en negritas para que la térmica no lo deje ralo.
+const FUENTE_ENCABEZADO: &[u8] = include_bytes!("../fuentes/DejaVuSans-Bold.ttf");
+/// Su tamaño en puntos de la impresora (la letra de la impresora mide 24 de alto).
+pub const ENCABEZADO_PX: u32 = 16;
+
+/// Renglones centrados como imagen de 384 puntos de ancho (para `GS v 0`), con FreeType en
+/// monocromático (ver `etiqueta::Texto`). El renglón que no cabe se achica hasta caber.
+pub fn texto_como_imagen(lineas: &[String], px: u32) -> Result<Imagen, String> {
+    use crate::etiqueta::{Mapa, Texto};
+    let biblioteca = freetype::Library::init().map_err(|e| e.to_string())?;
+    let cara = biblioteca.new_memory_face(std::rc::Rc::new(FUENTE_ENCABEZADO.to_vec()), 0).map_err(|e| e.to_string())?;
+    let ancho = ANCHO_LOGO * 8;
+    let alto_renglon = (px as f64 * 1.3).round() as usize;
+    let mut mapa = Mapa::blanco(ancho, alto_renglon * lineas.len() + 2);
+    for (i, l) in lineas.iter().enumerate() {
+        let mut tamano = px;
+        let mut t = Texto::nuevo(&cara, l, tamano)?;
+        while tamano > 8 && t.largo > ancho as f64 {
+            tamano -= 1;
+            t = Texto::nuevo(&cara, l, tamano)?;
+        }
+        t.dibujar(&mut mapa, ((ancho as f64 - t.largo) / 2.0).floor() as i64, (i * alto_renglon) as i64);
+    }
+    let mut datos = vec![0u8; ANCHO_LOGO * mapa.alto];
+    for y in 0..mapa.alto {
+        for x in 0..ancho {
+            if mapa.en(x, y) {
+                datos[y * ANCHO_LOGO + x / 8] |= 0x80 >> (x % 8);
+            }
+        }
+    }
+    Ok(Imagen { ancho_bytes: ANCHO_LOGO as u16, alto: mapa.alto as u16, datos })
+}
+
 /// Ancho del ticket en letras (58 mm, letra A de 12 puntos).
 const ANCHO: usize = 32;
 
@@ -169,8 +204,13 @@ pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido
     if let Some(logo) = &tienda.logo {
         b.logo(logo);
     }
-    for l in &tienda.encabezado {
-        b.linea(l);
+    match texto_como_imagen(&tienda.encabezado, ENCABEZADO_PX) {
+        Ok(img) if !tienda.encabezado.is_empty() => b.imagen(img.ancho_bytes as usize, img.alto as usize, &img.datos),
+        _ => {
+            for l in &tienda.encabezado {
+                b.linea(l);
+            }
+        }
     }
     b.linea("");
     b.linea(&cuando.format("%d/%m/%Y  %H:%M:%S").to_string());
@@ -190,7 +230,7 @@ pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido
     }
     b.linea(LINEA);
     for (rotulo, v) in [("TOTAL:", total), ("RECIBIDO:", recibido), ("CAMBIO:", cambio)] {
-        b.0.extend(cp850(&format!("{rotulo:<w$}", w = ANCHO - 9)));
+        b.0.extend(cp850(&format!("{rotulo:>w$}", w = ANCHO - 9)));
         b.0.extend(importe(v, 8));
         b.0.push(b'\n');
     }
@@ -317,6 +357,6 @@ mod pruebas {
         }
         assert!(renglones[0].starts_with(&[b' ', b' ', b'1', b' ', 0x9E, b' ', b' ', b'$', b' ', b'3', b'5', b'0', b'#', b'#']));
         assert!(renglones[1].starts_with(b" 12 \x9e  $  35##"));
-        assert!(renglones[2].starts_with(b"TOTAL:"));
+        assert!(renglones[2].ends_with(b"TOTAL: $  770##") && renglones[2].starts_with(b"    "), "{:?}", String::from_utf8_lossy(renglones[2]));
     }
 }

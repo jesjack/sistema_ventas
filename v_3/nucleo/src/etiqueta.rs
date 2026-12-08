@@ -214,13 +214,13 @@ fn redondear(x: f64) -> i64 {
 /// monocromático (FT_LOAD_TARGET_MONO, render MONO), y las letras separadas por el avance SIN
 /// hinting en 1/64 de píxel (10.84 px a 18 px, no 11), redondeando la posición de cada una, como
 /// PIL. Los píxeles negros, con el origen en la línea de ascenso.
-struct Texto {
+pub(crate) struct Texto {
     pixeles: Vec<(i64, i64)>,
-    largo: f64,
+    pub(crate) largo: f64,
 }
 
 impl Texto {
-    fn nuevo(cara: &freetype::Face, texto: &str, tamano: u32) -> Result<Self, String> {
+    pub(crate) fn nuevo(cara: &freetype::Face, texto: &str, tamano: u32) -> Result<Self, String> {
         cara.set_pixel_sizes(0, tamano).map_err(|e| e.to_string())?;
         let ascenso = cara.size_metrics().map_or(tamano as i64, |m| (m.ascender >> 6) as i64);
         // La pluma en 1/64 de píxel (26.6 de FreeType), como PIL: sumar en decimales se desvía.
@@ -255,7 +255,7 @@ impl Texto {
         }
         if arriba == i64::MAX { (0, 0, 0, 0) } else { (0, arriba, self.largo.floor() as i64, abajo) }
     }
-    fn dibujar(&self, mapa: &mut Mapa, x0: i64, y0: i64) {
+    pub(crate) fn dibujar(&self, mapa: &mut Mapa, x0: i64, y0: i64) {
         for &(x, y) in &self.pixeles {
             mapa.pintar(x0 + x, y0 + y);
         }
