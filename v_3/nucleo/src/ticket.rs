@@ -165,6 +165,11 @@ fn qr_reducido(qr: &Imagen, modulo: usize) -> Option<crate::etiqueta::Mapa> {
     Some(mapa)
 }
 
+/// La tarjeta del QR al pie del ticket de venta (elegida por la tienda el 2026-12-08: cuadritos de
+/// 4 puntos, ~15 mm de alto; se comprobó que el celular la lee).
+const TEXTO_TARJETA: &[(&str, bool, u32)] = &[("¡Visítanos en", false, 19), ("nuestra página", false, 19), ("de Facebook!", true, 22)];
+const MODULO_TARJETA: usize = 4;
+
 /// Una tarjeta de 384 de ancho con marco redondeado: el QR (cuadritos de `modulo` puntos) a la
 /// izquierda y, a la derecha, los renglones `(texto, negrita, tamaño)` centrados.
 pub fn tarjeta_qr(qr: &Imagen, renglones: &[(&str, bool, u32)], modulo: usize) -> Result<Imagen, String> {
@@ -334,7 +339,11 @@ pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido
     b.linea(LINEA);
     b.0.push(10);
     if let Some(qr) = &tienda.qr {
-        b.imagen(qr.ancho_bytes as usize, qr.alto as usize, &qr.datos);
+        // La tarjeta (QR chico + texto); si el QR guardado no se pudo leer, el QR tal cual.
+        match tarjeta_qr(qr, TEXTO_TARJETA, MODULO_TARJETA) {
+            Ok(t) => b.imagen(t.ancho_bytes as usize, t.alto as usize, &t.datos),
+            Err(_) => b.imagen(qr.ancho_bytes as usize, qr.alto as usize, &qr.datos),
+        }
     }
     b.0.push(10);
     for _ in 0..3 {

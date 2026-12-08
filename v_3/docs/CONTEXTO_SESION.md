@@ -503,3 +503,12 @@ tardar eso no se reintenta, y descargas y consultas esperan `respiro` (60 s); el
 repetir la lectura del registro tras un rato de uso para ver si bajan los inicios de sesión.
 **Ojo:** `publicar_version.sh` cambia `tauri.conf.json` y eso REINICIA la app de desarrollo si está
 abierta (cortó descargas el 2026-12-07): cerrarla antes de publicar.
+
+**Ticket de venta nuevo (2026-12-08, elegido por la tienda con muestras impresas).** Ya no es
+idéntico al de la v2 (la prueba contra la v2 cubre solo corte y cajón): encabezado como imagen
+(DejaVu Sans normal 19 px, `nucleo/fuentes/`), × en vez de x, columnas alineadas, rótulos de los
+totales a la derecha junto al $, centavos en superíndice subrayados de 7×9 (imagen en el renglón,
+`ESC * 33`; la impresora NO tiene letra B) y, al pie, una tarjeta con el QR a 4 puntos por
+cuadrito + "¡Visítanos en nuestra página de Facebook!". Muestras: `nucleo/examples/ticket_muestra.rs`
+(`--tamanos`, `--tarjetas`) y `muestra_alineado.rs`; la impresora de tickets es la USB 1a86 (la
+3513 es la NIIMBOT). El ticket del corte sigue como en la v2.
