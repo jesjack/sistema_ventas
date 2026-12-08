@@ -330,13 +330,13 @@ pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido
         b.0.extend(importe(i.subtotal, 8));
         b.0.push(b'\n');
     }
-    b.linea(LINEA);
+    // Sin rayas entre los productos y los totales ni antes de la tarjeta (pedido de la tienda).
+    b.linea("");
     for (rotulo, v) in [("TOTAL:", total), ("RECIBIDO:", recibido), ("CAMBIO:", cambio)] {
         b.0.extend(cp850(&format!("{rotulo:>w$}", w = ANCHO - 9)));
         b.0.extend(importe(v, 8));
         b.0.push(b'\n');
     }
-    b.linea(LINEA);
     b.0.push(10);
     if let Some(qr) = &tienda.qr {
         // La tarjeta (QR chico + texto); si el QR guardado no se pudo leer, el QR tal cual.
