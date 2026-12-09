@@ -328,7 +328,8 @@ fn importe(v: f64, ancho: usize) -> Vec<u8> {
 }
 
 /// El ticket de una venta. `abrir_cajon`: la v2 siempre lo abre al imprimir; con tarjeta, no.
-pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido: f64, cambio: f64, cuando: NaiveDateTime, abrir_cajon: bool) -> Vec<u8> {
+/// `atendio`: quién estaba en la caja (el nombre de su cuenta), bajo la fecha.
+pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido: f64, cambio: f64, cuando: NaiveDateTime, atendio: Option<&str>, abrir_cajon: bool) -> Vec<u8> {
     let mut b = Buffer::nuevo();
     if abrir_cajon {
         b.cajon();
@@ -346,6 +347,15 @@ pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido
     }
     b.linea("");
     b.linea(&cuando.format("%d/%m/%Y  %H:%M:%S").to_string());
+    if let Some(nombre) = atendio.map(str::trim).filter(|n| !n.is_empty()) {
+        let renglon = format!("Le atendió: {nombre}");
+        if renglon.chars().count() <= ANCHO {
+            b.linea(&renglon);
+        } else {
+            b.linea("Le atendió:");
+            b.linea(&nombre.chars().take(ANCHO).collect::<String>());
+        }
+    }
     b.linea(LINEA);
     // "  2 × $120⁰⁰        = $240⁰⁰": cantidad (3), precio (7) y subtotal (8) a la derecha de su
     // columna; el = y el subtotal pegados a la orilla derecha; los $ de los totales, bajo los de
@@ -463,7 +473,7 @@ mod pruebas {
     fn con_tarjeta_el_ticket_no_abre_el_cajon_y_sin_logo_ni_qr_tambien_sale() {
         let cuando = NaiveDate::from_ymd_opt(2026, 11, 26).unwrap().and_hms_opt(9, 0, 0).unwrap();
         let item = [FilaCarrito { producto: "faja".into(), precio: 200.0, cantidad: 1, subtotal: 200.0 }];
-        let t = ticket_venta(&Tienda::default(), &item, 200.0, 200.0, 0.0, cuando, false);
+        let t = ticket_venta(&Tienda::default(), &item, 200.0, 200.0, 0.0, cuando, None, false);
         assert!(!t.windows(2).any(|w| w == [ESC, 112]), "sin ESC p");
         assert!(t.windows(4).any(|w| w == b"FAJA"));
         assert_eq!(cp850("ñ€"), [0xA4, b'?']);
@@ -476,7 +486,8 @@ mod pruebas {
         let cuando = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(9, 0, 0).unwrap();
         let fila = |p: &str, precio: f64, cantidad: i64| FilaCarrito { producto: p.into(), precio, cantidad, subtotal: precio * cantidad as f64 };
         let items = [fila("faja", 350.5, 1), fila("calcetas", 35.0, 12)];
-        let t = ticket_venta(&Tienda::default(), &items, 770.5, 1000.0, 229.5, cuando, false);
+        let t = ticket_venta(&Tienda::default(), &items, 770.5, 1000.0, 229.5, cuando, Some("María López Pérez"), false);
+        assert!(t.windows(11).any(|w| w == cp850("Le atendió:").as_slice()));
         // Se cambia cada imagen dentro del renglón (ESC * 33 nL nH + 3 bytes por columna) por un
         // "#" cada 12 columnas (una letra) y se miden los renglones.
         let mut texto = Vec::new();

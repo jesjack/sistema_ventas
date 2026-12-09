@@ -29,6 +29,18 @@ pub struct DatosUsuario {
     pub dominio: String,
 }
 
+/// El nombre completo de una cuenta del sistema (el de la pantalla de inicio: el primer campo del
+/// GECOS en /etc/passwd, "María López Pérez,,,"); sin él, el nombre de usuario.
+pub fn nombre_completo(usuario: &str) -> String {
+    let gecos = std::fs::read_to_string("/etc/passwd").ok().and_then(|t| {
+        t.lines().find_map(|l| {
+            let campos: Vec<&str> = l.split(':').collect();
+            (campos.len() > 4 && campos[0].eq_ignore_ascii_case(usuario)).then(|| campos[4].split(',').next().unwrap_or("").trim().to_string())
+        })
+    });
+    gecos.filter(|n| !n.is_empty()).unwrap_or_else(|| usuario.to_string())
+}
+
 impl DatosUsuario {
     /// Los datos del usuario y del equipo actuales, como `obtener_datos_usuario_sistema` de la v2:
     /// - usuario: `LOGNAME`, `USER`, `LNAME` o `USERNAME` (el orden de `getpass.getuser()`), en

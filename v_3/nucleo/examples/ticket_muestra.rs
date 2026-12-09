@@ -78,7 +78,7 @@ fn main() {
     let fila = |producto: &str, precio: f64, cantidad: i64| FilaCarrito { producto: producto.into(), precio, cantidad, subtotal: precio * cantidad as f64 };
     let items = [fila("pantalón de mezclilla", 350.0, 1), fila("playera manga larga", 120.0, 2), fila("calcetas", 35.0, 3)];
     let total: f64 = items.iter().map(|i| i.subtotal).sum();
-    let mut bytes = ticket_venta(&tienda, &items, total, 700.0, 700.0 - total, chrono::Local::now().naive_local(), false);
+    let mut bytes = ticket_venta(&tienda, &items, total, 700.0, 700.0 - total, chrono::Local::now().naive_local(), Some(&nucleo::sesiones::nombre_completo(&std::env::var("USER").unwrap_or_default())), false);
     if tamanos {
         let fuente = std::env::var("CAJA_FUENTE").ok().map(|r| std::fs::read(r).expect("fuente"));
         bytes = vec![27, 64, 28, 46, 27, 116, 2];

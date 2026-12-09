@@ -297,6 +297,33 @@ fn ve_otros_dias(b: &Base, usuario_id: i64) -> Result<bool, String> {
     Ok(permisos.contains(&Permiso::AbrirCajaSinLimite) || permisos.contains(&Permiso::Desarrollador))
 }
 
+/// La configuración de esta cuenta (tema y demás, ver Configuración en la vista): un JSON en la
+/// carpeta de configuración de la app de CADA usuario del sistema, no en la compartida. Sin
+/// archivo, `{}` (la vista pone lo de siempre).
+fn ruta_configuracion(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join("configuracion.json"))
+}
+
+#[tauri::command]
+fn leer_configuracion(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    match std::fs::read_to_string(ruta_configuracion(&app)?) {
+        Ok(t) => Ok(serde_json::from_str(&t).unwrap_or_else(|_| serde_json::json!({}))),
+        Err(_) => Ok(serde_json::json!({})),
+    }
+}
+
+#[tauri::command]
+fn guardar_configuracion(app: tauri::AppHandle, valor: serde_json::Value) -> Result<(), String> {
+    let ruta = ruta_configuracion(&app)?;
+    if let Some(carpeta) = ruta.parent() {
+        std::fs::create_dir_all(carpeta).map_err(|e| e.to_string())?;
+    }
+    // Escritura atómica: primero a un temporal y luego se renombra.
+    let temporal = ruta.with_extension("json.tmp");
+    std::fs::write(&temporal, serde_json::to_vec_pretty(&valor).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&temporal, &ruta).map_err(|e| e.to_string())
+}
+
 /// Cobra el carrito y registra la venta. El carrito se rearma con las reglas del núcleo (las de la
 /// v2) y el total se calcula aquí, no en la vista. `recibido` vacío = pago exacto. `sin_ticket`
 /// (D15): cobro rápido, recibido = total, cambio 0, no imprime ticket pero el cajón se abre igual.
@@ -340,7 +367,7 @@ fn cobrar(
     let bytes = if sin_ticket {
         nucleo::ticket::abrir_cajon()
     } else {
-        nucleo::ticket::ticket_venta(&tienda, &carrito.filas, cobro.total, cobro.recibido, cobro.cambio, cuando, !tarjeta)
+        nucleo::ticket::ticket_venta(&tienda, &carrito.filas, cobro.total, cobro.recibido, cobro.cambio, cuando, Some(&nucleo::sesiones::nombre_completo(&sesion.usuario)), !tarjeta)
     };
     let mut aviso = falta_tienda.filter(|_| !sin_ticket);
     match enviar(&impresora, &estado, &bytes) {
@@ -1323,7 +1350,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

@@ -96,7 +96,7 @@ const ESTILO_MODAL: CSSProperties = { width: 'min(460px, calc(100vw - 32px))' }
 type ModoCobro = 'normal' | 'sinTicket' | 'tarjeta'
 
 /** Las pantallas de la caja (arriba de todo): la venta, las ventas realizadas y el desarrollador. */
-type Vista = 'carrito' | 'ventas' | 'botones' | 'permisos' | 'camaras' | 'desarrollador'
+type Vista = 'carrito' | 'ventas' | 'botones' | 'permisos' | 'camaras' | 'configuracion' | 'desarrollador'
 
 const TEXTO_AUTORIZACION: Record<string, string> = {
   permiso: 'con tu permiso sin límite',
@@ -145,6 +145,28 @@ const AVISO_FORMULARIO = 'caja-formulario'
 
 const TEMAS = ['editorial-light', 'editorial-dark', 'pulse-light', 'pulse-dark', 'monochrome-ink', 'chromatic-fluid']
 const MOVIMIENTOS: NexMotion[] = ['none', 'subtle', 'fluid', 'elastic']
+const NOMBRE_TEMA: Record<string, string> = {
+  'editorial-light': 'Editorial claro',
+  'editorial-dark': 'Editorial oscuro',
+  'pulse-light': 'Pulse claro',
+  'pulse-dark': 'Pulse oscuro',
+  'monochrome-ink': 'Tinta (blanco y negro)',
+  'chromatic-fluid': 'Cromático',
+}
+const NOMBRE_MOVIMIENTO: Record<NexMotion, string> = { none: 'Sin animaciones', subtle: 'Discreto', fluid: 'Fluido', elastic: 'Elástico' }
+const REDONDECES = [
+  { value: 'tema', label: 'La del tema (cápsula)' },
+  { value: 'none', label: 'Cuadrados' },
+  { value: 'sm', label: 'Poco redondeados' },
+  { value: 'md', label: 'Redondeados' },
+  { value: 'lg', label: 'Muy redondeados' },
+  { value: 'pill', label: 'Cápsula' },
+]
+const ESQUINAS = [
+  { value: 'tema', label: 'La del tema (círculo)' },
+  { value: 'round', label: 'Círculo' },
+  { value: 'squircle', label: 'Suave (superelipse)' },
+]
 
 const serieTeclas = new Serie()
 const serieConsultas = new Serie()
@@ -205,6 +227,28 @@ export default function App() {
     localStorage.getItem('caja.sombraMembranas') === 'filter' ? 'filter' : 'box',
   )
   useEffect(() => localStorage.setItem('caja.sombraMembranas', sombraMembranas), [sombraMembranas])
+  // Configuración de esta cuenta (archivo en la carpeta de configuración del usuario, ver
+  // `leer_configuracion`): se lee al abrir y se guarda en cuanto cambia algo. Hasta leerla no se
+  // guarda, para no pisarla con lo de siempre.
+  const configuracionLeida = useRef(false)
+  useEffect(() => {
+    invoke<Record<string, unknown>>('leer_configuracion').then(
+      (c) => {
+        if (typeof c.tema === 'string' && TEMAS.includes(c.tema)) setTema(c.tema)
+        if (typeof c.movimiento === 'string' && (MOVIMIENTOS as string[]).includes(c.movimiento)) setMovimiento(c.movimiento as NexMotion)
+        if (typeof c.redondez === 'string' && REDONDECES.some((r) => r.value === c.redondez)) setRedondez(c.redondez as NexRadius | 'tema')
+        if (typeof c.esquina === 'string' && ESQUINAS.some((e) => e.value === c.esquina)) setEsquina(c.esquina as NexCorner | 'tema')
+        configuracionLeida.current = true
+      },
+      () => (configuracionLeida.current = true),
+    )
+  }, [])
+  useEffect(() => {
+    if (!configuracionLeida.current) return
+    invoke('guardar_configuracion', { valor: { tema, movimiento, redondez, esquina } }).catch((e) =>
+      setAviso({ tono: 'danger', texto: `No se pudo guardar la configuración: ${e}` }),
+    )
+  }, [tema, movimiento, redondez, esquina, setAviso])
   const [pideCodigo, setPideCodigo] = useState<string | null>(null)
   // CÓDIGOS DE CAJA: el modal para administrar la reserva (quien tiene "sin límite").
   const [verCodigos, setVerCodigos] = useState(false)
@@ -1106,6 +1150,7 @@ export default function App() {
               { value: 'carrito', label: 'Carrito' },
               { value: 'ventas', label: 'Ver ventas' },
               { value: 'camaras', label: 'Cámaras' },
+              { value: 'configuracion', label: 'Configuración' },
               ...(esDesarrollador
                 ? [
                     { value: 'botones', label: 'Botones' },
@@ -1291,6 +1336,22 @@ export default function App() {
 
           {vista === 'camaras' && estadoCaja && <PanelCamaras grabaciones={veGrabaciones} />}
 
+          {vista === 'configuracion' && (
+            <section className="caja__configuracion" aria-label="Configuración">
+              <h3>Aspecto</h3>
+              <p className="caja__nota">Se guarda en tu cuenta: cada usuario de la computadora tiene la suya.</p>
+              <NexSelect label="Tema" value={tema} onValueChange={setTema} options={TEMAS.map((t) => ({ value: t, label: NOMBRE_TEMA[t] ?? t }))} />
+              <NexSelect
+                label="Movimiento"
+                value={movimiento}
+                onValueChange={(v) => setMovimiento(v as NexMotion)}
+                options={MOVIMIENTOS.map((m) => ({ value: m, label: NOMBRE_MOVIMIENTO[m] }))}
+              />
+              <NexSelect label="Redondez de los controles" value={redondez} onValueChange={(v) => setRedondez(v as NexRadius | 'tema')} options={REDONDECES} />
+              <NexSelect label="Forma de las esquinas" value={esquina} onValueChange={(v) => setEsquina(v as NexCorner | 'tema')} options={ESQUINAS} />
+            </section>
+          )}
+
           {vista === 'desarrollador' && esDesarrollador && (
             <section className="caja__medicion" aria-label="Desarrollador">
               <Medida titulo="Tecla → pantalla" resumen={resumenTeclas} nota="incluye hasta 1 cuadro (≈16 ms)" />
@@ -1432,18 +1493,7 @@ export default function App() {
                 checked={sombraMembranas === 'box'}
                 onChange={(e) => setSombraMembranas(e.currentTarget.checked ? 'box' : 'filter')}
               />
-              <NexSelect
-                label="Tema"
-                value={tema}
-                onValueChange={setTema}
-                options={TEMAS.map((t) => ({ value: t, label: t }))}
-              />
-              <NexSelect
-                label="Movimiento"
-                value={movimiento}
-                onValueChange={(v) => setMovimiento(v as NexMotion)}
-                options={MOVIMIENTOS.map((m) => ({ value: m, label: m }))}
-              />
+              <p className="caja__nota">Tema, movimiento, redondez y esquinas están en Configuración.</p>
               <NexCheckbox
                 label="Depurar gota"
                 description="Rastro verde del borde derecho de la gota, un punto por cuadro"
@@ -1455,29 +1505,6 @@ export default function App() {
                 description='liquid="symmetric": igual al salir que al llegar (fluid completa, subtle a un tercio, elastic sin cambio)'
                 checked={gotaSimetrica}
                 onChange={(e) => setGotaSimetrica(e.target.checked)}
-              />
-              <NexSelect
-                label="Redondez de los controles"
-                value={redondez}
-                onValueChange={(v) => setRedondez(v as NexRadius | 'tema')}
-                options={[
-                  { value: 'tema', label: 'Del tema (cápsula)' },
-                  { value: 'none', label: 'none · 0' },
-                  { value: 'sm', label: 'sm · 6 px' },
-                  { value: 'md', label: 'md · 10 px' },
-                  { value: 'lg', label: 'lg · 16 px' },
-                  { value: 'pill', label: 'pill · cápsula' },
-                ]}
-              />
-              <NexSelect
-                label="Curva de la esquina"
-                value={esquina}
-                onValueChange={(v) => setEsquina(v as NexCorner | 'tema')}
-                options={[
-                  { value: 'tema', label: 'Del tema (round)' },
-                  { value: 'round', label: 'round · círculo' },
-                  { value: 'squircle', label: 'squircle · superelipse' },
-                ]}
               />
               <NexCheckbox
                 label="Hover sigue la membrana"
