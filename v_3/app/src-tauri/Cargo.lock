@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "caja"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "camaras",
  "chrono",
