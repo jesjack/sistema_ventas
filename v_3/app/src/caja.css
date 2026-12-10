@@ -755,4 +755,4 @@ body,
 
 /* Imprimir códigos: los códigos que ya tiene el producto escrito, y el historial. */
 .caja__existentes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.caja__historial-item { flex-direction: column; align-items: flex-start; cursor: pointer; }
+.caja__historial-item { flex-direction: column; align-items: flex-start; justify-content: center; flex-shrink: 0; gap: 2px; padding-block: 6px; cursor: pointer; }
