@@ -104,6 +104,24 @@ pub fn coincide(nombre: &str, texto: &str) -> bool {
     sin_acentos(nombre).contains(&buscado) || iniciales(nombre).starts_with(&sin_espacios)
 }
 
+/// Lo escrito como palabra(s) completa(s) con que empiezan otros productos: "blusa" si no hay una
+/// "blusa" sola pero sí "blusa manga larga", para ofrecerla primero (y completarla con Tab). Con
+/// los acentos del catálogo ("pantalon" → "pantalón"). `None` si ya existe tal cual o si es una
+/// palabra incompleta ("blu").
+pub fn palabra_completa(productos: &[Producto], texto: &str) -> Option<String> {
+    let buscado = sin_acentos(texto).split_whitespace().collect::<Vec<_>>().join(" ");
+    if buscado.is_empty() {
+        return None;
+    }
+    let palabras = buscado.split(' ').count();
+    let normal = |n: &str| sin_acentos(n).split_whitespace().collect::<Vec<_>>().join(" ");
+    if productos.iter().any(|p| normal(&p.nombre) == buscado) {
+        return None;
+    }
+    let p = productos.iter().find(|p| normal(&p.nombre).starts_with(&format!("{buscado} ")))?;
+    Some(p.nombre.split_whitespace().take(palabras).collect::<Vec<_>>().join(" "))
+}
+
 /// Qué tan bien coincide (menor es mejor), para ordenar lo que `coincide`: el nombre exacto, las
 /// iniciales exactas ("pm" → "pantalón de mezclilla" antes que "pantalón de mezclilla cargo"),
 /// el nombre que empieza así, las iniciales que empiezan así (las más cortas antes), una palabra
@@ -272,5 +290,17 @@ mod pruebas {
         assert_eq!(nombres("pantalon de mezclilla")[0], "pantalón de mezclilla");
         // Una palabra que empieza así va antes que lo que solo la contiene.
         assert_eq!(nombres("ca"), ["camisa para mujer", "pantalón de mezclilla cargo", "pantalón de mezclilla acampanado"]);
+    }
+
+    #[test]
+    fn la_palabra_suelta_completa_se_ofrece() {
+        let p = |id, n: &str| Producto { id, nombre: n.into() };
+        let catalogo = [p(1, "blusa manga larga"), p(2, "blusa holgada"), p(3, "pantalón de mezclilla"), p(4, "faja")];
+        assert_eq!(palabra_completa(&catalogo, "blusa").as_deref(), Some("blusa"));
+        assert_eq!(palabra_completa(&catalogo, " Blusa  manga ").as_deref(), Some("blusa manga"));
+        assert_eq!(palabra_completa(&catalogo, "pantalon").as_deref(), Some("pantalón"));
+        assert_eq!(palabra_completa(&catalogo, "blu"), None, "incompleta");
+        assert_eq!(palabra_completa(&catalogo, "faja"), None, "ya existe tal cual");
+        assert_eq!(palabra_completa(&catalogo, "manga"), None, "solo al principio del nombre");
     }
 }

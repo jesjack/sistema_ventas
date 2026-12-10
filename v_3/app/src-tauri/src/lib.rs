@@ -229,7 +229,23 @@ fn buscar_productos(estado: tauri::State<'_, Compartido>, texto: String) -> Resu
     if texto.trim().is_empty() {
         return Ok(Vec::new());
     }
-    con_base(&estado, |b| b.buscar_productos(&texto, 8).map_err(|e| e.to_string()))
+    con_base(&estado, |b| {
+        let mut lista = b.buscar_productos(&texto, 8).map_err(|e| e.to_string())?;
+        // Una palabra completa con que empiezan otros ("blusa" de "blusa manga larga"), primero
+        // (id -1: no es un producto del catálogo, solo texto para completar).
+        let catalogo = b.productos().map_err(|e| e.to_string())?;
+        if let Some(palabra) = nucleo::catalogo::palabra_completa(&catalogo, &texto) {
+            lista.insert(0, Producto { id: -1, nombre: palabra });
+            lista.truncate(8);
+        }
+        Ok(lista)
+    })
+}
+
+/// Las últimas impresiones de códigos (para volver a llenar la lista y reimprimir).
+#[tauri::command]
+fn historial_impresiones(estado: tauri::State<'_, Compartido>) -> Result<Vec<nucleo::etiqueta::LoteImpreso>, String> {
+    con_base(&estado, |b| b.historial_impresiones(30).map_err(|e| e.to_string()))
 }
 
 #[tauri::command]
@@ -1350,7 +1366,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

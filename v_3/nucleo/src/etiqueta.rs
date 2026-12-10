@@ -350,7 +350,54 @@ pub fn leyenda_con_precio(codigo: &str, precio: f64) -> String {
     format!("{}{codigo}", redondear(precio * 100.0))
 }
 
+/// Una impresión de códigos (todo lo que se mandó de una vez) para el historial.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct LoteImpreso {
+    pub fecha: String,
+    pub hora: String,
+    pub codigos: Vec<CodigoImpreso>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct CodigoImpreso {
+    pub codigo: String,
+    pub piezas: i64,
+    /// Su producto y precio de HOY (None si ya no está registrado).
+    pub producto: Option<String>,
+    pub precio: Option<f64>,
+}
+
 impl crate::base::Base {
+    /// Las últimas `limite` impresiones, de la más nueva a la más vieja. Cada código de una misma
+    /// impresión queda anotado con la misma fecha, hora y sesión (ver `registrar_impresion`); las
+    /// de la v2 traen solo las copias, que se toman como piezas.
+    pub fn historial_impresiones(&self, limite: usize) -> Result<Vec<LoteImpreso>, crate::base::ErrorBase> {
+        let mut consulta = self.con.prepare_cached(
+            "SELECT i.fecha, i.hora, COALESCE(i.sesion_id, -1), i.codigo_barras, COALESCE(i.piezas, i.copias), c.producto, b.precio_venta
+             FROM impresiones_codigos_barras i
+             LEFT JOIN codigos_barras_registrados b ON b.codigo_barras = i.codigo_barras COLLATE NOCASE
+             LEFT JOIN catalogo_autocompletado c ON c.id = b.producto_id
+             ORDER BY i.fecha DESC, i.hora DESC, i.id ASC",
+        )?;
+        let filas = consulta.query_map([], |f| {
+            Ok((f.get::<_, String>(0)?, f.get::<_, String>(1)?, f.get::<_, i64>(2)?, CodigoImpreso { codigo: f.get(3)?, piezas: f.get(4)?, producto: f.get(5)?, precio: f.get(6)? }))
+        })?;
+        let mut lotes: Vec<(String, String, i64, LoteImpreso)> = Vec::new();
+        for fila in filas {
+            let (fecha, hora, sesion, codigo) = fila?;
+            match lotes.last_mut() {
+                Some((f, h, s, lote)) if *f == fecha && *h == hora && *s == sesion => lote.codigos.push(codigo),
+                _ => {
+                    if lotes.len() == limite {
+                        break;
+                    }
+                    lotes.push((fecha.clone(), hora.clone(), sesion, LoteImpreso { fecha, hora, codigos: vec![codigo] }));
+                }
+            }
+        }
+        Ok(lotes.into_iter().map(|(_, _, _, l)| l).collect())
+    }
+
     /// Deja constancia de que se mandó a imprimir un código (`registrar_impresion` de la v2):
     /// `etiquetas` en cuántas salió, `piezas` cuántas veces en total. Siempre Code 128 en vertical.
     pub fn registrar_impresion(&mut self, codigo: &str, etiquetas: usize, piezas: usize, momento: &crate::ventas::Momento, sesion_id: Option<i64>) -> Result<(), crate::base::ErrorBase> {
@@ -584,6 +631,25 @@ mod pruebas {
         assert_eq!(repartir_en_etiquetas(&[("A", 1)]), vec![vec![Some("A"), None, None]]);
         assert_eq!(leyenda_con_precio("ABCDEF", 100.0), "10000ABCDEF");
         assert_eq!(leyenda_con_precio("X", 99.5), "9950X");
+    }
+
+    #[test]
+    fn el_historial_agrupa_cada_impresion() {
+        use crate::ventas::Momento;
+        let mut b = crate::base::Base::en_memoria_v3().unwrap();
+        let faja = b.agregar_producto("faja", None).unwrap();
+        b.registrar_codigo("A1", faja, 200.0, None).unwrap();
+        let m = |h: &str| Momento { fecha: "2026-12-10".into(), hora: h.into() };
+        b.registrar_impresion("A1", 1, 2, &m("10:00:00"), None).unwrap();
+        b.registrar_impresion("ZZ", 1, 1, &m("10:00:00"), None).unwrap();
+        b.registrar_impresion("a1", 2, 4, &m("11:30:00"), None).unwrap();
+        let h = b.historial_impresiones(10).unwrap();
+        assert_eq!(h.len(), 2);
+        assert_eq!(h[0].hora, "11:30:00", "la más nueva primero");
+        assert_eq!((h[0].codigos[0].piezas, h[0].codigos[0].producto.as_deref(), h[0].codigos[0].precio), (4, Some("faja"), Some(200.0)));
+        assert_eq!(h[1].codigos.iter().map(|c| c.codigo.as_str()).collect::<Vec<_>>(), ["A1", "ZZ"]);
+        assert_eq!(h[1].codigos[1].producto, None, "ya no registrado");
+        assert_eq!(b.historial_impresiones(1).unwrap().len(), 1);
     }
 }
 

@@ -8,7 +8,7 @@ import { NexButton, NexCombobox, NexIcon, NexIconButton, NexInput, NEX_CURSORS }
 import { dinero } from './carrito.ts'
 import { BuscadorProducto } from './codigos.tsx'
 import { formatearNombre } from './catalogo.tsx'
-import { NexSheets, cellKey, createSheet, createWorkbook, type Sheet, type Workbook } from '@nexfluid/react/sheets'
+import { NexSheets, cellKey, createSheet, createWorkbook, selectionRange, useNexSheets, useSheetsInteraction, type NexSheetsController, type Selection, type Sheet, type Workbook } from '@nexfluid/react/sheets'
 import { ALTO_FILA_HOJA, FORMATO_MONEDA, IDIOMA_HOJAS, anchosAjustados, medidorDeTexto } from './hojas.ts'
 import { useMarcoHoja } from './marcoHoja.ts'
 
@@ -84,6 +84,31 @@ function ListaParaElegir(props: { titulo: string; opciones: Opcion[]; elegir: (o
   )
 }
 
+interface LoteImpreso {
+  fecha: string
+  hora: string
+  codigos: { codigo: string; piezas: number; producto: string | null; precio: number | null }[]
+}
+
+/** Dentro de la hoja: deja a la mano su controlador (para seleccionar desde un botón) y avisa
+    cuando cambia la selección. */
+function PuenteHoja(props: { api: { current: NexSheetsController | null }; alCambiarSeleccion: (s: Selection) => void }) {
+  const c = useNexSheets()
+  props.api.current = c
+  const seleccion = useSheetsInteraction(useCallbackEstable((_, ctl: NexSheetsController) => ctl.selection()))
+  const avisar = useRef(props.alCambiarSeleccion)
+  avisar.current = props.alCambiarSeleccion
+  useEffect(() => avisar.current(seleccion), [seleccion])
+  return null
+}
+
+/** Una función que no cambia entre renders (useSheetsInteraction se vuelve a suscribir si cambia). */
+function useCallbackEstable<A extends unknown[], R>(f: (...a: A) => R): (...a: A) => R {
+  const ref = useRef(f)
+  ref.current = f
+  return useMemo(() => (...a: A) => ref.current(...a), [])
+}
+
 /** El borrador: sobrevive a cerrar la pantalla mientras la caja siga abierta (como la v2). */
 let borrador: Renglon[] = []
 
@@ -109,16 +134,75 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       return
     }
     let vigente = true
+    // Primero los que coinciden por el código (los que empiezan así antes), después por el producto.
+    const t = sinAcentos(texto)
+    const rango = (c: { codigo: string }) => {
+      const k = sinAcentos(c.codigo)
+      return k === t ? 0 : k.startsWith(t) ? 1 : k.includes(t) ? 2 : 3
+    }
     invoke<{ codigos: { codigo: string; producto: string; precio: number }[] }>('codigos_barras', { filtro: texto }).then(
-      (r) => vigente && setSugeridos(r.codigos.slice(0, 8)),
+      (r) => vigente && setSugeridos(r.codigos.map((c, i) => ({ c, i })).sort((a, b) => rango(a.c) - rango(b.c) || a.i - b.i).slice(0, 8).map((x) => x.c)),
       () => {},
     )
     return () => {
       vigente = false
     }
   }, [codigo, buscado])
+  // Código nuevo con producto (y precio): los códigos que YA tiene ese producto, para usar uno de
+  // ellos en lugar de registrar otro (los del mismo precio primero).
+  const [existentes, setExistentes] = useState<{ codigo: string; producto: string; precio: number }[]>([])
+  const esNuevo = buscado !== null && 'nuevo' in buscado
+  useEffect(() => {
+    const nombre = producto.nombre.trim()
+    if (!esNuevo || !nombre) {
+      setExistentes([])
+      return
+    }
+    let vigente = true
+    const p = Number(precio.replace(',', '.'))
+    invoke<{ codigos: { codigo: string; producto: string; precio: number }[] }>('codigos_barras', { filtro: nombre }).then(
+      (r) => {
+        if (!vigente) return
+        const mismos = r.codigos.filter((c) => sinAcentos(c.producto) === sinAcentos(nombre))
+        const igualPrecio = (c: { precio: number }) => (precio.trim() && c.precio === p ? 0 : 1)
+        setExistentes(mismos.sort((a, b) => igualPrecio(a) - igualPrecio(b)).slice(0, 6))
+      },
+      () => {},
+    )
+    return () => {
+      vigente = false
+    }
+  }, [esNuevo, producto.nombre, precio])
   const [error, setError] = useState<string | null>(null)
   const [imprimiendo, setImprimiendo] = useState(false)
+  // HISTORIAL: las impresiones pasadas, para volver a llenar la lista.
+  const [historial, setHistorial] = useState<LoteImpreso[] | null>(null)
+  const abrirHistorial = () => {
+    if (historial) return setHistorial(null)
+    invoke<LoteImpreso[]>('historial_impresiones').then(setHistorial, (e) => setError(String(e)))
+  }
+  const rellenar = (lote: LoteImpreso) => {
+    // Se agregan a la lista (si ya había algo, no se pierde): mismo código, se suman las piezas.
+    setRenglones((rs) => {
+      let lista = [...rs]
+      for (const c of lote.codigos) {
+        const i = lista.findIndex((r) => r.codigo.toLowerCase() === c.codigo.toLowerCase())
+        if (i >= 0) lista = lista.map((r, j) => (j === i ? { ...r, piezas: Math.min(99, r.piezas + c.piezas) } : r))
+        else
+          lista.push({
+            codigo: c.codigo,
+            producto: c.producto ?? '',
+            productoId: null,
+            precio: c.precio !== null ? String(c.precio) : '',
+            piezas: Math.min(99, Math.max(1, c.piezas)),
+            registrado: c.producto !== null,
+          })
+      }
+      return lista
+    })
+    setHistorial(null)
+    setError(lote.codigos.some((c) => c.producto === null) ? 'Algún código ya no está registrado: escriba su producto y precio en la lista.' : null)
+  }
   const [estado, setEstado] = useState<{ real: boolean; conectada: boolean } | null>(null)
   const refCodigo = useRef<HTMLInputElement>(null)
   const refPiezas = useRef<HTMLInputElement>(null)
@@ -225,7 +309,9 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       const r = await invoke<{ etiquetas: number; piezas: number; nuevos: number; simulada: boolean }>('imprimir_codigos', {
         renglones: renglones.map((x) => ({ codigo: x.codigo, productoId: x.productoId, producto: x.producto, precio: x.precio, piezas: x.piezas })),
       })
+      // Lo impreso queda en el historial (la base lo anota): la lista se vacía.
       setRenglones([])
+      setHistorial(null)
       props.listo(
         `${plural(r.etiquetas, 'etiqueta', 'etiquetas')} con ${plural(r.piezas, 'pieza', 'piezas')}${r.simulada ? ' (simulada)' : ''}` +
           (r.nuevos ? `; ${plural(r.nuevos, 'código nuevo registrado', 'códigos nuevos registrados')}.` : '.'),
@@ -237,11 +323,43 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     }
   }
 
-  // ---- La lista como hoja de solo lectura (como el carrito): anchos al contenido, Producto ocupa lo
-  // que sobra; clic (o las flechas) eligen el renglón y "Quitar seleccionado" o Supr lo quitan.
+  // ---- La lista como hoja (como el carrito): anchos al contenido, Producto ocupa lo que sobra.
+  // Piezas se edita en la hoja; Producto y Precio también, pero solo en los códigos nuevos.
+  // "Quitar seleccionado" (o Supr): la primera vez marca en rojo el renglón entero; la segunda (o si
+  // ya estaba seleccionado entero, p. ej. desde su encabezado) lo quita.
   const refHoja = useRef<HTMLDivElement>(null)
   const marco = useMarcoHoja(refHoja, [])
-  const [seleccion, setSeleccion] = useState<number | null>(null)
+  const hoja = useRef<NexSheetsController | null>(null)
+  const [porQuitar, setPorQuitar] = useState(false)
+  const refRenglones = useRef(renglones)
+  refRenglones.current = renglones
+  const editable = ({ row, column }: { row: number; column: number }) => {
+    const r = refRenglones.current[row]
+    if (!r) return false
+    return column === 3 || (!r.registrado && (column === 1 || column === 2))
+  }
+  const alEditar = (wb: Workbook) => {
+    const sh = wb.sheets[0]
+    if (!sh) return
+    const celda = (fila: number, col: number) => (sh.cells[cellKey(fila, col)]?.input ?? '').trim()
+    setRenglones((rs) =>
+      rs.map((r, i) => {
+        const n = Number.parseInt(celda(i, 3), 10)
+        const piezas = n >= 1 && n <= 99 && String(n) === celda(i, 3) ? n : r.piezas
+        if (r.registrado) return piezas === r.piezas ? r : { ...r, piezas }
+        const nombre = celda(i, 1)
+        const cambioNombre = nombre && sinAcentos(nombre) !== sinAcentos(formatearNombre(r.producto))
+        const precio = celda(i, 2)
+        const precioValido = precio !== '' && Number.isFinite(Number(precio.replace(',', '.'))) && Number(precio.replace(',', '.')) >= 0
+        return {
+          ...r,
+          piezas,
+          ...(cambioNombre ? { producto: nombre.toLowerCase(), productoId: null } : {}),
+          ...(precioValido && Number(precio.replace(',', '.')) !== Number(r.precio) ? { precio: precio.replace(',', '.') } : {}),
+        }
+      }),
+    )
+  }
   const libro = useMemo<Workbook>(() => {
     const celdas: Sheet['cells'] = {}
     const valores: string[][] = [[], [], [], [], []]
@@ -260,16 +378,24 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     }
     return createWorkbook([hoja])
   }, [renglones, marco.anchoUtil, marco.fuentes])
-  // El renglón elegido: el de la celda activa de la hoja (…-fila-columna).
-  const leerSeleccion = () => {
-    const id = refHoja.current?.querySelector('[role="grid"]')?.getAttribute('aria-activedescendant')
-    const m = id?.match(/-(\d+)-\d+$/)
-    setSeleccion(m ? Number(m[1]) : null)
+  const filasEnteras = (s: Selection) => {
+    const r = selectionRange(s)
+    return r.from.column === 0 && r.to.column === ENCABEZADOS.length - 1 ? { desde: r.from.row, hasta: r.to.row } : null
   }
   const quitarSeleccionado = () => {
-    if (seleccion === null || seleccion >= renglones.length) return setError('Elija en la lista el código que quiere quitar.')
-    setRenglones((rs) => rs.filter((_, j) => j !== seleccion))
-    setSeleccion(null)
+    const api = hoja.current
+    if (!api || !renglones.length) return
+    const s = api.selection()
+    const enteras = filasEnteras(s)
+    if (enteras) {
+      setRenglones((rs) => rs.filter((_, j) => j < enteras.desde || j > enteras.hasta))
+      setPorQuitar(false)
+      api.select({ anchor: { row: 0, column: 0 }, extent: { row: 0, column: 0 }, active: { row: 0, column: 0 } })
+      return
+    }
+    const fila = Math.min(s.active.row, renglones.length - 1)
+    api.select({ anchor: { row: fila, column: 0 }, extent: { row: fila, column: ENCABEZADOS.length - 1 }, active: { row: fila, column: 0 } })
+    setPorQuitar(true)
   }
 
   const total = renglones.reduce((s, r) => s + r.piezas, 0)
@@ -364,20 +490,62 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           }}
         />
       )}
+      {existentes.length > 0 && (
+        <div className="caja__existentes">
+          <span className="caja__nota">Este producto ya tiene {existentes.length === 1 ? 'un código' : 'códigos'}; puede usar uno en lugar de crear otro:</span>
+          {existentes.map((c) => (
+            <NexButton
+              key={c.codigo}
+              appearance="outlined"
+              density="compact"
+              onClick={() => {
+                setCodigo(c.codigo)
+                void buscar(c.codigo)
+              }}
+            >
+              {c.codigo} · {dinero(c.precio)}
+            </NexButton>
+          ))}
+        </div>
+      )}
       <div className="caja__imprimir-estado">
         <span className="caja__nota">{estadoCodigo}</span>
-        <NexButton appearance="outlined" density="compact" onClick={() => void agregar()}>
-          Agregar a la lista
-        </NexButton>
+        <span className="caja__botones-lista">
+          <NexButton appearance="ghost" density="compact" onClick={abrirHistorial}>
+            {historial ? 'Cerrar historial' : 'Historial'}
+          </NexButton>
+          <NexButton appearance="outlined" density="compact" onClick={() => void agregar()}>
+            Agregar a la lista
+          </NexButton>
+        </span>
       </div>
+      {historial && (
+        <div className="caja__elegir">
+          <strong>Impresiones anteriores</strong>
+          <ul className="caja__catalogo-lista">
+            {historial.map((l) => (
+              <li key={l.fecha + l.hora + l.codigos[0]?.codigo} className="caja__catalogo-item caja__historial-item" onClick={() => rellenar(l)}>
+                <span>
+                  {l.fecha.split('-').reverse().join('/')} {l.hora.slice(0, 5)} · {plural(l.codigos.reduce((s, c) => s + c.piezas, 0), 'pieza', 'piezas')}
+                </span>
+                <span className="caja__nota">
+                  {l.codigos.map((c) => `${c.codigo}${c.producto ? ` (${formatearNombre(c.producto)})` : ''} ×${c.piezas}`).join(', ')}
+                </span>
+              </li>
+            ))}
+            {historial.length === 0 && <li className="caja__nota">Todavía no hay impresiones.</li>}
+          </ul>
+          <span className="caja__nota">Clic en una para agregarla a la lista y volver a imprimirla.</span>
+        </div>
+      )}
       <div
         ref={refHoja}
         className={renglones.length ? 'caja__marco-hoja' : 'caja__marco-hoja caja__marco-hoja--vacio'}
-        onClick={() => requestAnimationFrame(leerSeleccion)}
-        onKeyUp={leerSeleccion}
-        onKeyDown={(e) => {
-          if (e.key === 'Delete') {
+        onKeyDownCapture={(e) => {
+          // Supr quita renglones (no vacía la celda): se adelanta a la hoja.
+          if (e.key === 'Delete' && !(e.target as HTMLElement).closest('input, textarea')) {
             e.preventDefault()
+            e.stopPropagation()
             quitarSeleccionado()
           }
         }}
@@ -386,7 +554,9 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           className="caja__hoja"
           headerCursors={NEX_CURSORS.adwaita}
           workbook={libro}
-          readOnly
+          onChange={alEditar}
+          canEdit={editable}
+          selectionTone={porQuitar ? 'danger' : 'accent'}
           extent={false}
           height={(Math.max(renglones.length, 1) + 1) * ALTO_FILA_HOJA + marco.extraAlto}
           label="Códigos para imprimir"
@@ -397,7 +567,15 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           statusBar={false}
           toolbar={false}
           formulaBar={false}
-        />
+        >
+          <PuenteHoja
+            api={hoja}
+            alCambiarSeleccion={(s) => {
+              // El rojo dura mientras siga seleccionado el renglón entero que se marcó.
+              if (!filasEnteras(s)) setPorQuitar(false)
+            }}
+          />
+        </NexSheets>
         {renglones.length === 0 && (
           <div className="caja__carrito-vacio" style={{ height: ALTO_FILA_HOJA - 1, left: marco.anchoRotulos }}>
             La lista está vacía
@@ -415,7 +593,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           <NexButton appearance="ghost" density="compact" disabled={!renglones.length} onClick={quitarSeleccionado}>
             Quitar seleccionado
           </NexButton>
-          <NexButton appearance="ghost" density="compact" disabled={!renglones.length} onClick={() => (setRenglones([]), setSeleccion(null))}>
+          <NexButton appearance="ghost" density="compact" disabled={!renglones.length} onClick={() => (setRenglones([]), setPorQuitar(false))}>
             Vaciar lista
           </NexButton>
         </span>

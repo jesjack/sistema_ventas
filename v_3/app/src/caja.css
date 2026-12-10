@@ -752,3 +752,7 @@ body,
 .vivo > .grab__videos, .vivo > .grab__controles { grid-area: auto; }
 .vivo[data-completa] { position: fixed; inset: 0; z-index: 50; padding: 10px; background: var(--nx-bg); }
 .vivo .grab__controles .caja__nota { flex: 1; }
+
+/* Imprimir códigos: los códigos que ya tiene el producto escrito, y el historial. */
+.caja__existentes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.caja__historial-item { flex-direction: column; align-items: flex-start; cursor: pointer; }

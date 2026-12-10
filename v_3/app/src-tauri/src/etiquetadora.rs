@@ -86,7 +86,14 @@ impl Etiquetadora {
         });
         match &resultado {
             Ok(()) => self.poner_estado(format!("real: {} etiqueta(s) impresa(s) en {}", etiquetas.len(), puerto.display())),
-            Err(e) => self.poner_estado(format!("real: falló la última impresión ({e})")),
+            Err(e) => {
+                self.poner_estado(format!("real: falló la última impresión ({e})"));
+                // niimbot.log se reescribe en cada impresión: la de una falla se guarda aparte
+                // (fallas raras que piden desconectar la etiquetadora, 2026-12-10).
+                let copia = carpeta.join(format!("niimbot_fallo_{}.log", chrono::Local::now().format("%Y-%m-%d_%H%M%S")));
+                let _ = std::fs::copy(carpeta.join("niimbot.log"), &copia);
+                log::warn!("etiquetadora: falló la impresión en {}: {e} (registro en {})", puerto.display(), copia.display());
+            }
         }
         resultado
     }
