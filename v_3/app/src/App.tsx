@@ -270,7 +270,9 @@ export default function App() {
   const consultaActual = useRef(0)
 
   const total = useMemo(() => totalDelCarrito(carrito), [carrito])
-  const opciones = useMemo(() => sugerencias.map((p) => ({ value: String(p.id), label: p.nombre })), [sugerencias])
+  // El valor lleva la posición: si cambia el orden (p. ej. entra "blusa" arriba de "blusa de licra"),
+  // la marca vuelve a la primera en lugar de quedarse en la que estaba.
+  const opciones = useMemo(() => sugerencias.map((p, i) => ({ value: `${i}:${p.id}`, label: p.nombre })), [sugerencias])
 
   useEffect(() => (depurarGota ? iniciarDepuracionGota() : undefined), [depurarGota])
 

@@ -95,10 +95,14 @@ interface LoteImpreso {
 function PuenteHoja(props: { api: { current: NexSheetsController | null }; alCambiarSeleccion: (s: Selection) => void }) {
   const c = useNexSheets()
   props.api.current = c
-  const seleccion = useSheetsInteraction(useCallbackEstable((_, ctl: NexSheetsController) => ctl.selection()))
+  // La guardada en el estado (la misma referencia mientras no cambie; `selection()` arma una nueva
+  // cuando aún no hay ninguna, y eso hacía que React volviera a pintar sin fin).
+  const seleccion = useSheetsInteraction(useCallbackEstable((st, ctl: NexSheetsController) => st.selections[ctl.sheet.id]))
   const avisar = useRef(props.alCambiarSeleccion)
   avisar.current = props.alCambiarSeleccion
-  useEffect(() => avisar.current(seleccion), [seleccion])
+  useEffect(() => {
+    if (seleccion) avisar.current(seleccion)
+  }, [seleccion])
   return null
 }
 
