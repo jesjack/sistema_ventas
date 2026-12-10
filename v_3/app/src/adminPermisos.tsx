@@ -1,3 +1,4 @@
+import { NEX_CURSORS } from '@nexfluid/react'
 // Permisos por usuario (D21; solo desarrollador): una fila por usuario y una columna por permiso, con
 // la misma hoja de casillas que la administración de botones. Rust exige el permiso en cada cambio.
 
@@ -93,6 +94,7 @@ export function PanelPermisos(props: { alCambiar: () => void }) {
       >
         <NexSheets
           className="caja__hoja caja__hoja--permisos"
+          headerCursors={NEX_CURSORS.adwaita}
           workbook={libro}
           readOnly
           extent={false}

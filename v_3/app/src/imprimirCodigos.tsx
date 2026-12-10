@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexCombobox, NexIcon, NexIconButton, NexInput } from '@nexfluid/react'
+import { NexButton, NexCombobox, NexIcon, NexIconButton, NexInput, NEX_CURSORS } from '@nexfluid/react'
 import { dinero } from './carrito.ts'
 import { BuscadorProducto } from './codigos.tsx'
 import { formatearNombre } from './catalogo.tsx'
@@ -384,6 +384,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       >
         <NexSheets
           className="caja__hoja"
+          headerCursors={NEX_CURSORS.adwaita}
           workbook={libro}
           readOnly
           extent={false}

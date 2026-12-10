@@ -2,7 +2,7 @@ import { useCallback, useEffect, type CSSProperties, useMemo, useRef, useState, 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { NexBadge, NexButton, NexCheckbox, NexCombobox, NexDatePicker, NexInput, NexMorph, NexProvider, NexSegmented, NexSelect, NexToaster, dismissNexToast, nexToast, toIsoDate } from '@nexfluid/react'
+import { NexBadge, NexButton, NexCheckbox, NexCombobox, NexDatePicker, NexInput, NexMorph, NexProvider, NexSegmented, NexSelect, NexToaster, dismissNexToast, nexToast, toIsoDate, NEX_CURSORS } from '@nexfluid/react'
 import { NexSheets, type Workbook } from '@nexfluid/react/sheets'
 import { ALTO_FILA_HOJA, CARRIL_HOJA, FORMATOS_CARRITO, FORMATOS_VENTAS, IDIOMA_HOJAS, altoHojaCarrito, filasVentasQueCaben, altoHojaVentas, anchosCarrito, anchosVentas, libroDeCarrito, libroDeVentas, medidorDeTexto, type LineaVenta } from './hojas.ts'
 import { useAltoDisponible, useMarcoHoja } from './marcoHoja.ts'
@@ -1239,6 +1239,7 @@ export default function App() {
               <div ref={refHoja} className={carrito.length ? 'caja__marco-hoja' : 'caja__marco-hoja caja__marco-hoja--vacio'}>
                 <NexSheets
                   className="caja__hoja"
+                  headerCursors={NEX_CURSORS.adwaita}
                   workbook={libroCarrito}
                   readOnly
                   extent={false}
@@ -1289,6 +1290,7 @@ export default function App() {
                 {lineasVenta.length ? (
                   <NexSheets
                     className="caja__hoja caja__hoja--ventas"
+                    headerCursors={NEX_CURSORS.adwaita}
                     workbook={libroVentas}
                     readOnly
                     extent={false}

@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexInput, NexSelect } from '@nexfluid/react'
+import { NexButton, NexInput, NexSelect, NEX_CURSORS } from '@nexfluid/react'
 import { NexSheets, cellKey, createSheet, createWorkbook, type Sheet, type Workbook } from '@nexfluid/react/sheets'
 import { ALTO_FILA_HOJA, medidorDeTexto } from './hojas.ts'
 import { useMarcoHoja } from './marcoHoja.ts'
@@ -179,6 +179,7 @@ export function PanelBotones(props: { alCambiar: () => void }) {
       >
         <NexSheets
           className="caja__hoja caja__hoja--botones"
+          headerCursors={NEX_CURSORS.adwaita}
           workbook={libro}
           readOnly
           extent={false}
