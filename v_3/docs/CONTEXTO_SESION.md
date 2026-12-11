@@ -517,5 +517,5 @@ cuadrito + "¡Visítanos en nuestra página de Facebook!". Muestras: `nucleo/exa
 pre-lanzamientos `3.Y.Z-alpha.N` / `-beta.N` / `-rc.N` (van ANTES de la estable). El actualizador
 (`actualizador.rs`, `GENERACION = 3`) los entiende y NUNCA ofrece una 4.x; `publicar_version.sh` solo
 acepta 3.x. apt se llama con `--allow-downgrades` porque dpkg ordena "3.0.0-beta.1" después de
-"3.0.0" (el orden lo decide la caja). La 0.1.11 NO ve versiones con guion: la primera 3.x se instala
-a mano con el .deb.
+"3.0.0" (el orden lo decide la caja). La 0.1.11 NO ve versiones con guion: por eso la 0.1.12 (última
+X.Y.Z, idea del usuario) lleva el actualizador nuevo, y desde ella las 3.x llegan solas.

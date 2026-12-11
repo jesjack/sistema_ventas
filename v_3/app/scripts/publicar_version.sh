@@ -16,8 +16,10 @@ set -euo pipefail
 VERSION="${1:-}"
 NOTAS="${2:-}"
 # X.Y.Z o X.Y.Z-alpha.N / -beta.N / -rc.N (pre-lanzamiento: va antes que la X.Y.Z estable). Solo de
-# la generación 3 (la caja no instala sola una 4.x, ver actualizador.rs).
-[[ "$VERSION" =~ ^3\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || { echo "Uso: $0 3.Y.Z[-beta.N] \"notas\"" >&2; exit 1; }
+# la generación 3 (la caja no instala sola una 4.x, ver actualizador.rs). La 0.x quedó para la de
+# transición (0.1.12: la que enseña al actualizador las versiones con guion, visible para la 0.1.11);
+# publicada una 3.x, "debe ser mayor que la actual" impide volver a 0.x.
+[[ "$VERSION" =~ ^(0|3)\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || { echo "Uso: $0 3.Y.Z[-beta.N] \"notas\"" >&2; exit 1; }
 [ -n "$NOTAS" ] || { echo "Escribe qué cambió (segundo argumento): se muestra en la caja antes de instalar." >&2; exit 1; }
 
 APP="$(cd "$(dirname "$0")/.." && pwd)"
