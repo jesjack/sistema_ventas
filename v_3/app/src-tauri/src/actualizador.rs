@@ -35,14 +35,70 @@ pub struct Busqueda {
     pub nueva: Option<Version>,
 }
 
-fn numeros(v: &str) -> Option<(u64, u64, u64)> {
-    let mut p = v.trim().trim_start_matches('v').split('.').map(|n| n.parse::<u64>().ok());
-    Some((p.next()??, p.next()??, p.next()??))
+/// La generación de la caja (la v3: Rust + Tauri). Una versión de la siguiente (4.x) sería otro
+/// sistema, quizá con otra base: no se instala sola.
+pub const GENERACION: u64 = 3;
+
+/// Un identificador de pre-lanzamiento: los números se comparan como números y van antes que el
+/// texto (versionado semántico, §11).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Ident {
+    Numero(u64),
+    Texto(String),
 }
 
-/// ¿`otra` es más nueva que `actual`? Versiones `X.Y.Z`; lo que no se entiende, no.
+/// `X.Y.Z` o `X.Y.Z-pre` (`3.0.0-beta.2`). La de pre-lanzamiento va ANTES que la estable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Semver {
+    numeros: (u64, u64, u64),
+    pre: Vec<Ident>,
+}
+
+impl Ord for Semver {
+    fn cmp(&self, otra: &Self) -> std::cmp::Ordering {
+        self.numeros.cmp(&otra.numeros).then_with(|| match (self.pre.is_empty(), otra.pre.is_empty()) {
+            (true, true) => std::cmp::Ordering::Equal,
+            (true, false) => std::cmp::Ordering::Greater,
+            (false, true) => std::cmp::Ordering::Less,
+            (false, false) => self.pre.cmp(&otra.pre),
+        })
+    }
+}
+impl PartialOrd for Semver {
+    fn partial_cmp(&self, otra: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(otra))
+    }
+}
+
+fn leer_version(v: &str) -> Option<Semver> {
+    let v = v.trim().trim_start_matches('v');
+    let (base, pre) = match v.split_once('-') {
+        Some((b, p)) => (b, Some(p)),
+        None => (v, None),
+    };
+    let mut p = base.split('.').map(|n| n.parse::<u64>().ok());
+    let numeros = (p.next()??, p.next()??, p.next()??);
+    if p.next().is_some() {
+        return None;
+    }
+    let pre = match pre {
+        None => Vec::new(),
+        Some(t) => t
+            .split('.')
+            .map(|x| match x.parse::<u64>() {
+                Ok(n) => Some(Ident::Numero(n)),
+                Err(_) if !x.is_empty() && x.chars().all(|c| c.is_ascii_alphanumeric()) => Some(Ident::Texto(x.to_string())),
+                Err(_) => None,
+            })
+            .collect::<Option<Vec<_>>>()?,
+    };
+    Some(Semver { numeros, pre })
+}
+
+/// ¿`otra` es más nueva que `actual` y de esta generación o anterior (no 4.x)? Lo que no se
+/// entiende, no.
 pub fn es_mas_nueva(otra: &str, actual: &str) -> bool {
-    matches!((numeros(otra), numeros(actual)), (Some(a), Some(b)) if a > b)
+    matches!((leer_version(otra), leer_version(actual)), (Some(a), Some(b)) if a.numeros.0 <= GENERACION && a > b)
 }
 
 fn curl(url: &str, destino: Option<&Path>) -> Result<Vec<u8>, String> {
@@ -72,7 +128,7 @@ pub fn elegir(releases: &serde_json::Value) -> Option<Version> {
             continue;
         }
         let Some(version) = r["tag_name"].as_str().and_then(|t| t.strip_prefix(PREFIJO_ETIQUETA)) else { continue };
-        if numeros(version).is_none() {
+        if leer_version(version).is_none_or(|v| v.numeros.0 > GENERACION) {
             continue;
         }
         let archivos = r["assets"].as_array().cloned().unwrap_or_default();
@@ -126,7 +182,9 @@ pub fn instalar(version: &Version) -> Result<String, String> {
             let _ = std::fs::set_permissions(&deb, std::fs::Permissions::from_mode(0o644));
         }
         let s = Command::new("pkexec")
-            .args(["/usr/bin/apt-get", "install", "-y", "--reinstall"])
+            // --allow-downgrades: para dpkg, "3.0.0-beta.1" es MÁS nueva que "3.0.0" (lo de después
+            // del guion es su revisión); el orden lo decide `es_mas_nueva`, no apt.
+            .args(["/usr/bin/apt-get", "install", "-y", "--reinstall", "--allow-downgrades"])
             .arg(&deb)
             .output()
             .map_err(|e| format!("No se pudo ejecutar pkexec: {e}"))?;
@@ -156,6 +214,19 @@ mod pruebas {
         assert!(!es_mas_nueva("0.1.0", "0.1.0"));
         assert!(!es_mas_nueva("0.0.9", "0.1.0"));
         assert!(!es_mas_nueva("rara", "0.1.0"));
+        // Pre-lanzamientos: antes que la estable, en orden alfa < beta < rc y por número.
+        assert!(es_mas_nueva("3.0.0-beta.1", "0.1.11"));
+        assert!(es_mas_nueva("3.0.0-beta.2", "3.0.0-beta.1"));
+        assert!(es_mas_nueva("3.0.0-beta.10", "3.0.0-beta.9"));
+        assert!(es_mas_nueva("3.0.0-rc.1", "3.0.0-beta.5"));
+        assert!(es_mas_nueva("3.0.0", "3.0.0-rc.1"));
+        assert!(!es_mas_nueva("3.0.0-beta.1", "3.0.0"));
+        assert!(es_mas_nueva("3.0.1-alpha.1", "3.0.0"));
+        // Otra generación, nunca.
+        assert!(!es_mas_nueva("4.0.0", "3.2.0"));
+        assert!(!es_mas_nueva("4.0.0-beta.1", "0.1.11"));
+        assert!(!es_mas_nueva("3.0.0-beta..1", "0.1.0"));
+        assert!(!es_mas_nueva("3.0.0.1", "0.1.0"));
     }
 
     #[test]
@@ -174,6 +245,11 @@ mod pruebas {
         ]);
         let v = elegir(&lista).unwrap();
         assert_eq!(v.version, "0.1.10");
+        // Una beta de la v3 gana; una 4.x se ignora.
+        let mut con_beta = lista.as_array().unwrap().clone();
+        con_beta.push(json!({ "tag_name": "caja-v3.0.0-beta.1", "draft": false, "prerelease": false, "assets": archivos("3.0.0-beta.1") }));
+        con_beta.push(json!({ "tag_name": "caja-v4.0.0", "draft": false, "prerelease": false, "assets": archivos("4.0.0") }));
+        assert_eq!(elegir(&json!(con_beta)).unwrap().version, "3.0.0-beta.1");
         assert_eq!(v.url_deb, "https://x/0.1.10.deb");
         assert_eq!(v.url_suma, "https://x/0.1.10.sha256");
     }

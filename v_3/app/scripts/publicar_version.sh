@@ -15,7 +15,9 @@ set -euo pipefail
 
 VERSION="${1:-}"
 NOTAS="${2:-}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Uso: $0 X.Y.Z \"notas\"" >&2; exit 1; }
+# X.Y.Z o X.Y.Z-alpha.N / -beta.N / -rc.N (pre-lanzamiento: va antes que la X.Y.Z estable). Solo de
+# la generación 3 (la caja no instala sola una 4.x, ver actualizador.rs).
+[[ "$VERSION" =~ ^3\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || { echo "Uso: $0 3.Y.Z[-beta.N] \"notas\"" >&2; exit 1; }
 [ -n "$NOTAS" ] || { echo "Escribe qué cambió (segundo argumento): se muestra en la caja antes de instalar." >&2; exit 1; }
 
 APP="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,8 +28,13 @@ ETIQUETA="caja-v$VERSION"
 git rev-parse -q --verify "refs/tags/$ETIQUETA" >/dev/null && { echo "Ya existe la etiqueta $ETIQUETA." >&2; exit 1; }
 ACTUAL="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 node -e "
-const [a,b]=[process.argv[1],process.argv[2]].map(v=>v.split('.').map(Number));
-for (let i=0;i<3;i++){ if(a[i]>b[i]) process.exit(0); if(a[i]<b[i]) break; }
+// Versionado semántico: números, y la pre-lanzamiento antes que la estable (como actualizador.rs).
+const leer=v=>{const [b,p]=v.split('-');return {n:b.split('.').map(Number),p:p?p.split('.'):[]}};
+const id=(x,y)=>{const nx=/^[0-9]+$/.test(x),ny=/^[0-9]+$/.test(y);if(nx&&ny)return Number(x)-Number(y);if(nx)return -1;if(ny)return 1;return x<y?-1:x>y?1:0};
+const cmp=(a,b)=>{for(let i=0;i<3;i++){if(a.n[i]!==b.n[i])return a.n[i]-b.n[i]}
+ if(!a.p.length||!b.p.length)return (a.p.length?-1:0)-(b.p.length?-1:0);
+ for(let i=0;i<Math.min(a.p.length,b.p.length);i++){const c=id(a.p[i],b.p[i]);if(c)return c}return a.p.length-b.p.length};
+if(cmp(leer(process.argv[1]),leer(process.argv[2]))>0)process.exit(0);
 console.error('La versión '+process.argv[1]+' debe ser mayor que la actual ('+process.argv[2]+').'); process.exit(1);
 " "$VERSION" "$ACTUAL"
 
