@@ -171,6 +171,44 @@ const ESQUINAS = [
 const serieTeclas = new Serie()
 const serieConsultas = new Serie()
 
+interface Dispositivo {
+  conectado: boolean
+  simulado: boolean
+}
+
+/** Pie de la columna de botones: la versión y si cada aparato está conectado (sin hablarles: solo
+    mira el sistema). */
+function EstadoDispositivos() {
+  const [d, setD] = useState<{ version: string; impresora: Dispositivo; etiquetadora: Dispositivo; escaner: Dispositivo } | null>(null)
+  useEffect(() => {
+    const leer = () => invoke<typeof d>('dispositivos').then(setD, () => {})
+    leer()
+    const id = setInterval(leer, 3000)
+    return () => clearInterval(id)
+  }, [])
+  if (!d) return null
+  const renglon = (nombre: string, x: Dispositivo, si: string, no: string, nota: string) => (
+    <li className="caja__dispositivo" data-conectado={x.conectado ? '' : undefined}>
+      <span className="caja__dispositivo-punto" aria-hidden="true" />
+      <span>{nombre}</span>
+      <span className="caja__nota">
+        {x.conectado ? si : no}
+        {x.simulado ? ` · ${nota}` : ''}
+      </span>
+    </li>
+  )
+  return (
+    <div className="caja__dispositivos">
+      <ul aria-label="Dispositivos">
+        {renglon('Impresora de tickets', d.impresora, 'conectada', 'desconectada', 'simulada')}
+        {renglon('Etiquetadora', d.etiquetadora, 'conectada', 'apagada', 'simulada')}
+        {renglon('Escáner', d.escaner, 'conectado', 'desconectado', 'sin lectura directa')}
+      </ul>
+      <span className="caja__nota">Versión {d.version}</span>
+    </div>
+  )
+}
+
 export default function App() {
   const [tema, setTema] = useState('editorial-light')
   const [movimiento, setMovimiento] = useState<NexMotion>('fluid')
@@ -1648,6 +1686,7 @@ export default function App() {
             </NexMorph>
           )}
           <div className="caja__sesion">
+            <EstadoDispositivos />
             {info ? (
               <NexBadge tone="success" dot>
                 {info.usuario ? `${info.usuario} · sesión ${info.sesion_id}` : 'sin sesión'}

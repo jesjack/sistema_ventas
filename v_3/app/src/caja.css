@@ -756,3 +756,11 @@ body,
 /* Imprimir códigos: los códigos que ya tiene el producto escrito, y el historial. */
 .caja__existentes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .caja__historial-item { flex-direction: column; align-items: flex-start; justify-content: center; flex-shrink: 0; gap: 2px; padding-block: 6px; cursor: pointer; }
+
+/* Pie de la columna de botones: aparatos conectados y versión. */
+.caja__dispositivos { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; font-size: var(--nx-text-small); }
+.caja__dispositivos ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.caja__dispositivo { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: baseline; }
+.caja__dispositivo > .caja__nota { grid-column: 2; }
+.caja__dispositivo-punto { width: 7px; height: 7px; border-radius: 9999px; background: var(--nx-fg-subtle); align-self: center; }
+.caja__dispositivo[data-conectado] .caja__dispositivo-punto { background: var(--nx-success); }

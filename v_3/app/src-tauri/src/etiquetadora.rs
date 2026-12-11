@@ -114,6 +114,11 @@ fn pbm(m: &Mapa) -> Vec<u8> {
     datos
 }
 
+/// ¿Está encendida y conectada la NIIMBOT? (Solo mira /dev.)
+pub fn conectada() -> bool {
+    buscar_puerto().is_some()
+}
+
 /// El `/dev/ttyACM*` de la NIIMBOT (fabricante 3513); si no se reconoce ninguno, el primero.
 fn buscar_puerto() -> Option<PathBuf> {
     let mut puertos: Vec<PathBuf> = std::fs::read_dir("/dev")

@@ -23,6 +23,16 @@ use tauri::{AppHandle, Emitter, Manager};
 /// El escáner de la tienda: Honeywell (USB `0c2e:0200`). Otros modelos: fase 6 (detectarlo solo).
 const ESCANERES: &[(u16, u16)] = &[(0x0c2e, 0x0200)];
 
+/// ¿Está conectado el escáner? Por sysfs (no hace falta permiso sobre el dispositivo).
+pub fn conectado() -> bool {
+    let Ok(entradas) = std::fs::read_dir("/sys/bus/usb/devices") else { return false };
+    let leer = |d: &std::path::Path, a: &str| std::fs::read_to_string(d.join(a)).ok().and_then(|t| u16::from_str_radix(t.trim(), 16).ok());
+    entradas.flatten().any(|e| {
+        let d = e.path();
+        matches!((leer(&d, "idVendor"), leer(&d, "idProduct")), (Some(v), Some(p)) if ESCANERES.contains(&(v, p)))
+    })
+}
+
 #[derive(Default)]
 pub struct Escaner {
     activo: AtomicBool,
@@ -36,6 +46,9 @@ pub struct EstadoEscaner {
 }
 
 impl Escaner {
+    pub fn esta_activo(&self) -> bool {
+        self.activo.load(Ordering::Relaxed)
+    }
     pub fn estado(&self) -> EstadoEscaner {
         EstadoEscaner {
             activo: self.activo.load(Ordering::Relaxed),

@@ -133,6 +133,11 @@ fn buscar_dispositivo() -> Option<PathBuf> {
     candidatos.into_iter().find(|p| !no_es_de_tickets(p))
 }
 
+/// ¿Está conectada la impresora de tickets? (Solo mira /dev y sysfs: no le escribe nada.)
+pub fn conectada() -> bool {
+    buscar_dispositivo().is_some()
+}
+
 /// Los datos de la tienda para el ticket: `tienda.json` junto a la base (lo crea
 /// `scripts/configurar_tienda.py` desde la v2; está fuera de git). Sin él, un ticket sin encabezado,
 /// logo ni QR.
