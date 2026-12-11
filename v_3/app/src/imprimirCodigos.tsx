@@ -152,13 +152,13 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       vigente = false
     }
   }, [codigo, buscado])
-  // Código nuevo con producto (y precio): los códigos que YA tiene ese producto, para usar uno de
-  // ellos en lugar de registrar otro (los del mismo precio primero).
+  // Con un producto escrito (y el código vacío o nuevo): los códigos que YA tiene ese producto, para
+  // usar uno de ellos en lugar de registrar otro (los del mismo precio primero).
   const [existentes, setExistentes] = useState<{ codigo: string; producto: string; precio: number }[]>([])
-  const esNuevo = buscado !== null && 'nuevo' in buscado
+  const sinCodigoRegistrado = buscado === null || 'nuevo' in buscado
   useEffect(() => {
     const nombre = producto.nombre.trim()
-    if (!esNuevo || !nombre) {
+    if (!sinCodigoRegistrado || !nombre) {
       setExistentes([])
       return
     }
@@ -176,7 +176,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     return () => {
       vigente = false
     }
-  }, [esNuevo, producto.nombre, precio])
+  }, [sinCodigoRegistrado, producto.nombre, precio])
   const [error, setError] = useState<string | null>(null)
   const [imprimiendo, setImprimiendo] = useState(false)
   // HISTORIAL: las impresiones pasadas, para volver a llenar la lista.
