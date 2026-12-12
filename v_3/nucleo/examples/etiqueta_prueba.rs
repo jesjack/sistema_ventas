@@ -1,6 +1,6 @@
 //! UNA etiqueta de prueba en la NIIMBOT (no registra nada en la base). Antes, el puerto en crudo:
 //! `stty -F /dev/ttyACM0 115200 raw -echo clocal min 0 time 1`
-//! Uso: cargo run --example etiqueta_prueba -- /dev/ttyACM0
+//! Uso: cargo run --example etiqueta_prueba -- /dev/ttyACM0 [densidad, 1 a 5] [código, p. ej. DENS2]
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -38,10 +38,16 @@ impl Transporte for Puerto {
 fn main() -> Result<(), String> {
     let ruta = std::env::args().nth(1).ok_or("Falta el puerto, p. ej. /dev/ttyACM0")?;
     let puerto = File::options().read(true).write(true).open(&ruta).map_err(|e| format!("{ruta}: {e}"))?;
-    let mapa = etiqueta_vertical(&[Some("PRUEBA"), None, None], &[("PRUEBA", "PRUEBA")])?;
+    let densidad: u8 = std::env::args().nth(2).map_or(Ok(1), |d| d.parse()).map_err(|_| "Densidad: 1 a 5")?;
+    if !(1..=5).contains(&densidad) {
+        return Err("Densidad: 1 a 5".into());
+    }
+    let texto = std::env::args().nth(3).unwrap_or_else(|| "PRUEBA".into());
+    let t = texto.as_str();
+    let mapa = etiqueta_vertical(&[Some(t), Some(t), Some(t)], &[(t, t)])?;
     let mut n = Niimbot::nueva(Puerto(puerto));
     if !n.responde()? {
         return Err("La etiquetadora no contesta.".into());
     }
-    n.imprimir(&mapa, 1, true)
+    n.imprimir(&mapa, densidad, true)
 }

@@ -32,6 +32,10 @@ pub struct EstadoEtiquetadora {
     conectada: bool,
 }
 
+/// Cuánto calor (1 a 5). La v2 usaba 1 y dejaba manchas blancas; elegida con muestras impresas de 1, 2
+/// y 3 (2026-12-11, `nucleo/examples/etiqueta_prueba.rs`).
+const DENSIDAD: u8 = 3;
+
 const SIMULADA: &str = "simulada: las etiquetas se guardan como ultima_etiqueta_N.pbm junto a la base";
 
 impl Etiquetadora {
@@ -78,7 +82,7 @@ impl Etiquetadora {
         }
         let resultado = conectar(&carpeta.join("niimbot.log")).and_then(|mut cliente| {
             for (i, m) in etiquetas.iter().enumerate() {
-                cliente.imprimir(m, 1, i + 1 == etiquetas.len())?;
+                cliente.imprimir(m, DENSIDAD, i + 1 == etiquetas.len())?;
             }
             Ok(())
         });

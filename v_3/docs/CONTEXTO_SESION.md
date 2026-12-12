@@ -533,3 +533,6 @@ imprime) hasta 3 veces, y si sigue muda reinicia su USB (USBDEVFS_RESET; permiso
 0x1A) dice 277 usadas de 276, pero eso solo no la bloquea: más tarde imprimió con ese mismo chip leído, y
 también sin leer ninguno. Sospecha: falla a ratos al leer o escribir el chip. Si se repite, consultar 0x1A en
 ese momento. Prueba sin registrar nada: `nucleo/examples/etiqueta_prueba.rs`.
+
+**Densidad de las etiquetas (2026-12-11).** Pasa de 1 (la de la v2) a 3: con 1 salían manchas blancas; la
+eligió el usuario con muestras de 1, 2 y 3.
