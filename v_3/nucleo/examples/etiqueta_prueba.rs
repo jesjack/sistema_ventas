@@ -1,0 +1,47 @@
+//! UNA etiqueta de prueba en la NIIMBOT (no registra nada en la base). Antes, el puerto en crudo:
+//! `stty -F /dev/ttyACM0 115200 raw -echo clocal min 0 time 1`
+//! Uso: cargo run --example etiqueta_prueba -- /dev/ttyACM0
+
+use std::fs::File;
+use std::io::{Read, Write};
+use std::time::{Duration, Instant};
+
+use nucleo::etiqueta::{Niimbot, Transporte, etiqueta_vertical};
+
+struct Puerto(File);
+
+impl Transporte for Puerto {
+    fn escribir(&mut self, datos: &[u8]) -> Result<(), String> {
+        self.0.write_all(datos).map_err(|e| e.to_string())?;
+        // Cada paquete sale solo (la app usa tcdrain, ver etiquetadora.rs).
+        std::thread::sleep(Duration::from_millis(3));
+        if datos[2] != 0x85 {
+            println!("ENVÍA  {:02x?}", &datos[2..datos.len().min(14)]);
+        }
+        Ok(())
+    }
+    fn leer(&mut self) -> Result<Vec<u8>, String> {
+        let limite = Instant::now() + Duration::from_millis(500);
+        let mut todo = Vec::new();
+        while Instant::now() < limite {
+            let mut b = [0u8; 1024];
+            let n = self.0.read(&mut b).map_err(|e| e.to_string())?;
+            todo.extend_from_slice(&b[..n]);
+        }
+        if !todo.is_empty() {
+            println!("RECIBE {todo:02x?}");
+        }
+        Ok(todo)
+    }
+}
+
+fn main() -> Result<(), String> {
+    let ruta = std::env::args().nth(1).ok_or("Falta el puerto, p. ej. /dev/ttyACM0")?;
+    let puerto = File::options().read(true).write(true).open(&ruta).map_err(|e| format!("{ruta}: {e}"))?;
+    let mapa = etiqueta_vertical(&[Some("PRUEBA"), None, None], &[("PRUEBA", "PRUEBA")])?;
+    let mut n = Niimbot::nueva(Puerto(puerto));
+    if !n.responde()? {
+        return Err("La etiquetadora no contesta.".into());
+    }
+    n.imprimir(&mapa, 1, true)
+}

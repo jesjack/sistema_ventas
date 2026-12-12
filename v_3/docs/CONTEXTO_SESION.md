@@ -527,3 +527,8 @@ hubo que reconectarla. Causa dentro de la B1: sin confirmar. `etiquetadora::cone
 imprime) hasta 3 veces, y si sigue muda reinicia su USB (USBDEVFS_RESET; permiso en
 `70-caja-v3.rules`) y saluda otras 3. El reinicio NO se ha probado con la B1 real: revisar `niimbot.log`
 (línea "--- no contesta") la próxima vez que pase.
+
+**Rollo agotado en la etiquetadora (2026-12-11).** "La etiquetadora rechazó la orden" (respuesta 0xDB, código
+0x14, a la orden 0x01): el chip del rollo decía 277 usadas de 276 (consulta 0x1A). No lo arregla
+reconectar. Sin chip legible (0x1A contesta un solo byte 00), la B1 SÍ aceptó e hizo una etiqueta de prueba
+(`nucleo/examples/etiqueta_prueba.rs`). Pendiente: mensaje claro en la caja y etiquetas restantes.
