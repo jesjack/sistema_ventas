@@ -1,6 +1,6 @@
 [package]
 name = "caja"
-version = "3.0.0-beta.2"
+version = "3.0.0-beta.3"
 description = "Caja V3 (prototipo de la fase 0)"
 authors = []
 license = ""

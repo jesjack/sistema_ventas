@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Sistema de ventas",
-  "version": "3.0.0-beta.2",
+  "version": "3.0.0-beta.3",
   "identifier": "local.sistemaventas.caja",
   "build": {
     "frontendDist": "../dist",
