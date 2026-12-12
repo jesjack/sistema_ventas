@@ -534,7 +534,9 @@ cuenta en el chip del rollo y falla si está agotado (277 de 276) o si no hay ch
 oficial y encima le puso un parche que da más calor (papel genérico). Comprobado desde aquí: reporta
 5.22 e imprime sin chip y también con el chip agotado. **NO usar la app oficial de NIIMBOT con ella**: puede
 actualizarle el firmware y volver el bloqueo. La caja le habla directo (no hace falta niimblue). Las
-densidades cambian de calor con el firmware: si se cambia, repetir las muestras. Prueba sin registrar nada:
+densidades cambian de calor con el firmware: si se cambia, repetir las muestras. El parche terminó a las 20:02 y
+las muestras de densidad se imprimieron a las 20:08: la 3 se eligió CON el parche. El 5.22 oficial y el
+parchado reportan la misma versión. Copias de ambos y cómo volver a ponerlos: `~/niimbot-firmware/`. Prueba sin registrar nada:
 `nucleo/examples/etiqueta_prueba.rs`.
 
 **Densidad de las etiquetas (2026-12-11).** Pasa de 1 (la de la v2) a 3: con 1 salían manchas blancas; la
