@@ -528,11 +528,14 @@ imprime) hasta 3 veces, y si sigue muda reinicia su USB (USBDEVFS_RESET; permiso
 `70-caja-v3.rules`) y saluda otras 3. El reinicio NO se ha probado con la B1 real: revisar `niimbot.log`
 (línea "--- no contesta") la próxima vez que pase.
 
-**La etiquetadora rechaza la orden (2026-12-11).** "La etiquetadora rechazó la orden": respuesta 0xDB, código
-0x14, a la orden 0x01 (19:03 a 19:06; reconectar no sirvió). Causa SIN confirmar. El chip del rollo (consulta
-0x1A) dice 277 usadas de 276, pero eso solo no la bloquea: más tarde imprimió con ese mismo chip leído, y
-también sin leer ninguno. Sospecha: falla a ratos al leer o escribir el chip. Si se repite, consultar 0x1A en
-ese momento. Prueba sin registrar nada: `nucleo/examples/etiqueta_prueba.rs`.
+**La etiquetadora rechazaba la orden: firmware (2026-12-11).** Respuesta 0xDB, código 0x14 (20,
+WriteRfidFail), a la orden 0x01. Según la otra sesión (la que cambió el firmware), el 5.26 exige escribir la
+cuenta en el chip del rollo y falla si está agotado (277 de 276) o si no hay chip. El usuario la pasó al 5.22
+oficial y encima le puso un parche que da más calor (papel genérico). Comprobado desde aquí: reporta
+5.22 e imprime sin chip y también con el chip agotado. **NO usar la app oficial de NIIMBOT con ella**: puede
+actualizarle el firmware y volver el bloqueo. La caja le habla directo (no hace falta niimblue). Las
+densidades cambian de calor con el firmware: si se cambia, repetir las muestras. Prueba sin registrar nada:
+`nucleo/examples/etiqueta_prueba.rs`.
 
 **Densidad de las etiquetas (2026-12-11).** Pasa de 1 (la de la v2) a 3: con 1 salían manchas blancas; la
 eligió el usuario con muestras de 1, 2 y 3.
