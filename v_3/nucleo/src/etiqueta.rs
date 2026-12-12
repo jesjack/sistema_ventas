@@ -310,18 +310,23 @@ fn linea_punteada(mapa: &mut Mapa, x0: i64, x1: i64, y: i64) {
 /// La etiqueta en vertical: 3 piezas apiladas (None = hueco), con líneas punteadas entre ellas, y
 /// girada 90° a la izquierda (`componer_vertical` de la v2). `leyendas`: el texto bajo cada código.
 pub fn etiqueta_vertical(textos: &[Option<&str>], leyendas: &[(&str, &str)]) -> Result<Mapa, String> {
+    etiqueta_vertical_de(textos, leyendas, PIEZAS_POR_ETIQUETA, SEPARACION_PIEZAS_PX)
+}
+
+/// `etiqueta_vertical` con otro número de piezas y otra separación entre ellas, en píxeles (8 por mm).
+pub fn etiqueta_vertical_de(textos: &[Option<&str>], leyendas: &[(&str, &str)], piezas: usize, separacion: usize) -> Result<Mapa, String> {
     let [m_arriba, m_derecho, m_abajo, m_izquierdo] = MARGENES;
     let (ancho_d, alto_d) = (ALTO_PX, ANCHO_PX);
     let (arriba_d, abajo_d, izquierda_d, derecha_d) = (m_izquierdo, m_derecho, m_abajo, m_arriba);
     let ancho_util = ancho_d - izquierda_d - derecha_d;
     let alto_util = alto_d - arriba_d - abajo_d;
-    let alto_parte = (alto_util - SEPARACION_PIEZAS_PX * (PIEZAS_POR_ETIQUETA - 1)) / PIEZAS_POR_ETIQUETA;
+    let alto_parte = (alto_util - separacion * (piezas - 1)) / piezas;
     let mut lienzo = Mapa::blanco(ancho_d, alto_d);
     let mut hechas: Vec<(&str, Mapa)> = Vec::new();
-    for (i, texto) in textos.iter().take(PIEZAS_POR_ETIQUETA).enumerate() {
-        let y = arriba_d + i * (alto_parte + SEPARACION_PIEZAS_PX);
+    for (i, texto) in textos.iter().take(piezas).enumerate() {
+        let y = arriba_d + i * (alto_parte + separacion);
         if i > 0 && textos[i - 1].is_some() {
-            linea_punteada(&mut lienzo, 0, ancho_d as i64 - 1, (y - SEPARACION_PIEZAS_PX / 2) as i64);
+            linea_punteada(&mut lienzo, 0, ancho_d as i64 - 1, (y - separacion / 2) as i64);
         }
         let Some(texto) = texto else { continue };
         if !hechas.iter().any(|(t, _)| t == texto) {
