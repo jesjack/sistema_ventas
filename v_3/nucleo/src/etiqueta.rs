@@ -310,14 +310,25 @@ fn linea_punteada(mapa: &mut Mapa, x0: i64, x1: i64, y: i64) {
 /// La etiqueta en vertical: 3 piezas apiladas (None = hueco), con líneas punteadas entre ellas, y
 /// girada 90° a la izquierda (`componer_vertical` de la v2). `leyendas`: el texto bajo cada código.
 pub fn etiqueta_vertical(textos: &[Option<&str>], leyendas: &[(&str, &str)]) -> Result<Mapa, String> {
-    etiqueta_vertical_de(textos, leyendas, PIEZAS_POR_ETIQUETA, SEPARACION_PIEZAS_PX)
+    etiqueta_vertical_de(textos, leyendas, Acomodo { piezas: PIEZAS_POR_ETIQUETA, separacion: SEPARACION_PIEZAS_PX, subir: 0 })
 }
 
-/// `etiqueta_vertical` con otro número de piezas y otra separación entre ellas, en píxeles (8 por mm).
-pub fn etiqueta_vertical_de(textos: &[Option<&str>], leyendas: &[(&str, &str)], piezas: usize, separacion: usize) -> Result<Mapa, String> {
+/// Cómo se reparten las piezas en la etiqueta, en píxeles (8 por mm).
+#[derive(Debug, Clone, Copy)]
+pub struct Acomodo {
+    pub piezas: usize,
+    pub separacion: usize,
+    /// Cuánto se alejan los códigos del borde de abajo de la etiqueta (a la derecha, leyendo el
+    /// código), a costa del margen de arriba: el corte de los rollos genéricos se come ese borde.
+    pub subir: usize,
+}
+
+/// `etiqueta_vertical` con otro acomodo.
+pub fn etiqueta_vertical_de(textos: &[Option<&str>], leyendas: &[(&str, &str)], acomodo: Acomodo) -> Result<Mapa, String> {
+    let Acomodo { piezas, separacion, subir } = acomodo;
     let [m_arriba, m_derecho, m_abajo, m_izquierdo] = MARGENES;
     let (ancho_d, alto_d) = (ALTO_PX, ANCHO_PX);
-    let (arriba_d, abajo_d, izquierda_d, derecha_d) = (m_izquierdo, m_derecho, m_abajo, m_arriba);
+    let (arriba_d, abajo_d, izquierda_d, derecha_d) = (m_izquierdo, m_derecho, m_abajo + subir, m_arriba.saturating_sub(subir));
     let ancho_util = ancho_d - izquierda_d - derecha_d;
     let alto_util = alto_d - arriba_d - abajo_d;
     let alto_parte = (alto_util - separacion * (piezas - 1)) / piezas;
