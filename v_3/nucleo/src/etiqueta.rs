@@ -507,6 +507,14 @@ impl<T: Transporte> Niimbot<T> {
         Ok(())
     }
 
+    /// ¿Contesta? Manda la misma orden con que empieza cada etiqueta (no imprime nada) y dice si
+    /// llegó una respuesta. A veces la B1, tras un rato sin usarse, sigue conectada pero no contesta.
+    pub fn responde(&mut self) -> Result<bool, String> {
+        self.enviar(0x54, &[1])?;
+        self.transporte.esperar(Duration::from_millis(50));
+        Ok(!self.recibir()?.is_empty())
+    }
+
     /// Imprime una etiqueta (`PrinterClientFixed.print_image`). `esperar_final`: solo en la última.
     pub fn imprimir(&mut self, mapa: &Mapa, densidad: u8, esperar_final: bool) -> Result<(), String> {
         self.enviar_y_vaciar(0x54, &[1], 50)?;
@@ -622,6 +630,24 @@ mod pruebas {
         n.imprimir(&v2, 1, true).unwrap();
         let hex: String = n.transporte().enviado.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, c["paquetes"]["hex"].as_str().unwrap());
+    }
+
+    #[test]
+    fn se_sabe_si_la_etiquetadora_contesta() {
+        struct Muda;
+        impl Transporte for Muda {
+            fn escribir(&mut self, _: &[u8]) -> Result<(), String> {
+                Ok(())
+            }
+            fn leer(&mut self) -> Result<Vec<u8>, String> {
+                Ok(Vec::new())
+            }
+            fn esperar(&mut self, _: Duration) {}
+        }
+        assert!(!Niimbot::nueva(Muda).responde().unwrap());
+        let mut n = Niimbot::nueva(Falsa { enviado: Vec::new(), respuestas: Vec::new() });
+        assert!(n.responde().unwrap());
+        assert_eq!(n.transporte().enviado, paquete(0x54, &[1]), "solo el saludo: nada que imprima");
     }
 
     #[test]

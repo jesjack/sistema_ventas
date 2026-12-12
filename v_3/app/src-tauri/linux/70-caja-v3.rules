@@ -7,3 +7,5 @@ SUBSYSTEM=="usbmisc", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7584", TAG+="u
 # Etiquetadora NIIMBOT B1 (impresora y puerto serie).
 SUBSYSTEM=="usbmisc", ATTRS{idVendor}=="3513", ATTRS{idProduct}=="0002", TAG+="uaccess"
 SUBSYSTEM=="tty", ATTRS{idVendor}=="3513", ATTRS{idProduct}=="0002", TAG+="uaccess"
+# El aparato USB entero: para reiniciar su conexión cuando deja de contestar (etiquetadora.rs).
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="3513", ATTR{idProduct}=="0002", TAG+="uaccess"

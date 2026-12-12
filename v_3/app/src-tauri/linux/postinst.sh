@@ -14,6 +14,7 @@ case "$1" in
     if command -v udevadm >/dev/null 2>&1; then
       udevadm control --reload || true
       udevadm trigger --subsystem-match=input --subsystem-match=usbmisc --subsystem-match=tty || true
+      udevadm trigger --subsystem-match=usb --attr-match=idVendor=3513 || true
     fi
     ;;
 esac

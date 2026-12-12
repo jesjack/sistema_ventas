@@ -76,27 +76,101 @@ impl Etiquetadora {
             }
             return Ok(());
         }
-        let puerto = buscar_puerto().ok_or("No se encontró la etiquetadora NIIMBOT.")?;
-        let resultado = Serie::abrir(&puerto, Some(carpeta.join("niimbot.log"))).and_then(|serie| {
-            let mut cliente = Niimbot::nueva(serie);
+        let resultado = conectar(&carpeta.join("niimbot.log")).and_then(|mut cliente| {
             for (i, m) in etiquetas.iter().enumerate() {
                 cliente.imprimir(m, 1, i + 1 == etiquetas.len())?;
             }
             Ok(())
         });
         match &resultado {
-            Ok(()) => self.poner_estado(format!("real: {} etiqueta(s) impresa(s) en {}", etiquetas.len(), puerto.display())),
+            Ok(()) => self.poner_estado(format!("real: {} etiqueta(s) impresa(s)", etiquetas.len())),
             Err(e) => {
                 self.poner_estado(format!("real: falló la última impresión ({e})"));
                 // niimbot.log se reescribe en cada impresión: la de una falla se guarda aparte
                 // (fallas raras que piden desconectar la etiquetadora, 2026-12-10).
                 let copia = carpeta.join(format!("niimbot_fallo_{}.log", chrono::Local::now().format("%Y-%m-%d_%H%M%S")));
                 let _ = std::fs::copy(carpeta.join("niimbot.log"), &copia);
-                log::warn!("etiquetadora: falló la impresión en {}: {e} (registro en {})", puerto.display(), copia.display());
+                log::warn!("etiquetadora: falló la impresión: {e} (registro en {})", copia.display());
             }
         }
         resultado
     }
+}
+
+/// Abre la etiquetadora y comprueba que contesta ANTES de mandarle nada que imprima (así, reintentar
+/// nunca repite etiquetas). Tras un rato sin usarse, la B1 a veces sigue conectada pero no contesta
+/// ni un byte: hasta 2026-12-11 había que desconectarla (una vez bastó con volver a intentar).
+/// Tres saludos, abriendo el puerto cada vez; si sigue muda, se reinicia su conexión USB y tres más.
+fn conectar(registro: &Path) -> Result<Niimbot<Serie>, String> {
+    let _ = std::fs::remove_file(registro);
+    if let Some(cliente) = saludar(registro)? {
+        return Ok(cliente);
+    }
+    let puerto = buscar_puerto().ok_or("No se encontró la etiquetadora NIIMBOT.")?;
+    let reinicio = reiniciar_usb(&puerto);
+    apuntar(registro, &format!("--- no contesta: reinicio USB: {reinicio:?}"));
+    log::warn!("etiquetadora: no contesta; reinicio USB: {reinicio:?}");
+    if reinicio.is_ok() {
+        // El puerto desaparece y vuelve a salir (con sus permisos) en un momento.
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        if let Some(cliente) = saludar(registro)? {
+            log::info!("etiquetadora: contestó tras el reinicio USB");
+            return Ok(cliente);
+        }
+    }
+    Err("La etiquetadora está conectada pero no responde: desconéctala, vuelve a conectarla e intenta de nuevo.".into())
+}
+
+/// Tres intentos de que conteste. `None`: ninguno. Un error solo si al final no se pudo ni abrir.
+fn saludar(registro: &Path) -> Result<Option<Niimbot<Serie>>, String> {
+    let mut error = None;
+    for intento in 0..3 {
+        if intento > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        let r = buscar_puerto().ok_or_else(|| "No se encontró la etiquetadora NIIMBOT.".to_string()).and_then(|p| Serie::abrir(&p, Some(registro.to_path_buf()))).and_then(|serie| {
+            let mut cliente = Niimbot::nueva(serie);
+            Ok(cliente.responde()?.then_some(cliente))
+        });
+        match r {
+            Ok(Some(cliente)) => return Ok(Some(cliente)),
+            Ok(None) => error = None,
+            Err(e) => {
+                apuntar(registro, &format!("--- {e}"));
+                error = Some(e);
+            }
+        }
+    }
+    error.map_or(Ok(None), Err)
+}
+
+fn apuntar(registro: &Path, texto: &str) {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(registro) {
+        let _ = writeln!(f, "{texto}");
+    }
+}
+
+/// Reinicia la conexión USB de la NIIMBOT (como desconectarla y conectarla, sin tocar el cable).
+/// Solo si el puerto es de veras de ella: nunca otro aparato. El permiso lo da `70-caja-v3.rules`.
+fn reiniciar_usb(puerto: &Path) -> Result<(), String> {
+    const USBDEVFS_RESET: libc::c_ulong = 0x5514; // _IO('U', 20)
+    let nombre = puerto.file_name().ok_or("puerto raro")?;
+    let mut nodo = std::fs::canonicalize(Path::new("/sys/class/tty").join(nombre).join("device")).map_err(|e| e.to_string())?;
+    while !nodo.join("idVendor").is_file() {
+        nodo = nodo.parent().ok_or("no es un aparato USB")?.to_path_buf();
+    }
+    let leer = |a: &str| std::fs::read_to_string(nodo.join(a)).map(|s| s.trim().to_string()).map_err(|e| e.to_string());
+    if leer("idVendor")? != "3513" {
+        return Err("el puerto no es de la NIIMBOT".into());
+    }
+    let numero = |a: &str| leer(a).and_then(|s| s.parse::<u32>().map_err(|e| e.to_string()));
+    let ruta = format!("/dev/bus/usb/{:03}/{:03}", numero("busnum")?, numero("devnum")?);
+    let f = std::fs::OpenOptions::new().write(true).open(&ruta).map_err(|e| format!("{ruta}: {e}"))?;
+    // SAFETY: descriptor abierto que vive en `f`; esta orden no lleva argumento.
+    if unsafe { libc::ioctl(f.as_raw_fd(), USBDEVFS_RESET, 0) } < 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(())
 }
 
 /// La imagen como PBM binario (P4), para ver la etiqueta simulada.
@@ -156,7 +230,7 @@ impl Serie {
                 libc::tcsetattr(fd, libc::TCSANOW, &t);
             }
         }
-        let registro = registro.and_then(|r| File::create(r).ok()).map(|f| (f, std::time::Instant::now()));
+        let registro = registro.and_then(|r| std::fs::OpenOptions::new().create(true).append(true).open(r).ok()).map(|f| (f, std::time::Instant::now()));
         Ok(Self(f, registro))
     }
 }

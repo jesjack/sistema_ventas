@@ -519,3 +519,11 @@ pre-lanzamientos `3.Y.Z-alpha.N` / `-beta.N` / `-rc.N` (van ANTES de la estable)
 acepta 3.x. apt se llama con `--allow-downgrades` porque dpkg ordena "3.0.0-beta.1" después de
 "3.0.0" (el orden lo decide la caja). La 0.1.11 NO ve versiones con guion: por eso la 0.1.12 (última
 X.Y.Z, idea del usuario) lleva el actualizador nuevo, y desde ella las 3.x llegan solas.
+
+**Etiquetadora "sorda" (2026-12-11).** Tras un rato sin usarse, la B1 a veces sigue conectada pero no
+contesta ni un byte (registros `niimbot_fallo_*.log`: ENVÍA 0x54 y 0x21, ningún RECIBE). No es
+suspensión USB (`power/control` = on). A las 17:27 bastó reintentar; a las 18:28 fallaron dos intentos y
+hubo que reconectarla. Causa dentro de la B1: sin confirmar. `etiquetadora::conectar` saluda (0x54, no
+imprime) hasta 3 veces, y si sigue muda reinicia su USB (USBDEVFS_RESET; permiso en
+`70-caja-v3.rules`) y saluda otras 3. El reinicio NO se ha probado con la B1 real: revisar `niimbot.log`
+(línea "--- no contesta") la próxima vez que pase.
