@@ -45,8 +45,8 @@ fn main() -> Result<(), String> {
     let texto = std::env::args().nth(3).unwrap_or_else(|| "PRUEBA".into());
     let t = texto.as_str();
     let mapa = match std::env::args().nth(4).as_deref() {
-        // 4 piezas, a 2 mm y 2 mm arriba del borde: con la leyenda de precio, como una de verdad.
-        Some("4") => etiqueta_vertical_de(&[Some(t); 4], &[(t, &leyenda_con_precio(t, 200.0))], Acomodo { piezas: 4, separacion: 16, subir: 16 })?,
+        // 4 piezas, a 2 mm y 1 mm arriba del borde: con la leyenda de precio, como una de verdad.
+        Some("4") => etiqueta_vertical_de(&[Some(t); 4], &[(t, &leyenda_con_precio(t, 200.0))], Acomodo { piezas: 4, separacion: 16, subir: 8 })?,
         _ => etiqueta_vertical(&[Some(t); 3], &[(t, t)])?,
     };
     if let Ok(salida) = std::env::var("CAJA_PBM") {
