@@ -73,6 +73,35 @@ pub fn iniciales(nombre: &str) -> String {
         .collect()
 }
 
+/// Un código nuevo para un producto, como los que ya usa la tienda: el principio de su primera
+/// palabra y el número que sigue, sin pasar de `largo` ("falda de lentejuelas" → "falda3"; del 10 en
+/// adelante se recorta la palabra: "fald10"). Sigue al número más alto usado, sin rellenar huecos.
+/// `usados`: en minúsculas. `None` si el nombre no tiene con qué armarlo.
+pub fn codigo_nuevo(nombre: &str, usados: &std::collections::HashSet<String>, largo: usize) -> Option<String> {
+    let nombre = sin_acentos(nombre);
+    let palabra: String = nombre
+        .split_whitespace()
+        .filter(|p| !PREPOSICIONES.contains(p))
+        .map(|p| p.chars().filter(char::is_ascii_alphanumeric).collect::<String>())
+        .find(|p| !p.is_empty())?;
+    for cifras in 1..largo {
+        let raiz = &palabra[..palabra.len().min(largo - cifras)];
+        let primero = if cifras == 1 { 1 } else { 10u64.pow(cifras as u32 - 1) };
+        let ultimo = 10u64.pow(cifras as u32) - 1;
+        let mayor = usados
+            .iter()
+            .filter_map(|u| u.strip_prefix(raiz))
+            .filter(|n| n.len() == cifras && n.bytes().all(|b| b.is_ascii_digit()))
+            .filter_map(|n| n.parse::<u64>().ok())
+            .max();
+        let n = mayor.map_or(primero, |m| (m + 1).max(primero));
+        if n <= ultimo {
+            return Some(format!("{raiz}{n}"));
+        }
+    }
+    None
+}
+
 /// "mayon de faja" → "Mayon de Faja": capitaliza cada palabra menos las preposiciones.
 pub fn formatear_nombre(texto: &str) -> String {
     texto
@@ -216,6 +245,15 @@ impl Base {
         Ok(consulta.query_row(params![codigo], fila_codigo).optional()?)
     }
 
+    /// Un código nuevo para `nombre` (ver `codigo_nuevo`) que no esté registrado, ni se haya impreso
+    /// alguna vez (aunque ya se haya borrado: puede quedar una etiqueta pegada), ni en `ocupados`.
+    pub fn sugerir_codigo(&self, nombre: &str, ocupados: &[String], largo: usize) -> Result<Option<String>, ErrorBase> {
+        let mut consulta = self.con.prepare_cached("SELECT codigo_barras FROM codigos_barras_registrados UNION SELECT codigo_barras FROM impresiones_codigos_barras")?;
+        let mut usados = consulta.query_map([], |f| f.get::<_, String>(0))?.map(|c| c.map(|c| c.trim().to_lowercase())).collect::<Result<std::collections::HashSet<_>, _>>()?;
+        usados.extend(ocupados.iter().map(|c| c.trim().to_lowercase()));
+        Ok(codigo_nuevo(nombre, &usados, largo))
+    }
+
     /// Todos los códigos, por producto y código; `filtro` se busca (sin mayúsculas ni acentos) en
     /// el código y en el nombre del producto.
     pub fn codigos(&self, filtro: &str) -> Result<Vec<CodigoBarras>, ErrorBase> {
@@ -278,6 +316,33 @@ fn fila_codigo(f: &rusqlite::Row<'_>) -> rusqlite::Result<CodigoBarras> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn el_codigo_nuevo_sigue_la_costumbre_de_la_tienda() {
+        let nuevo = |nombre: &str, usados: &[&str]| codigo_nuevo(nombre, &usados.iter().map(|u| u.to_string()).collect(), 6);
+        let es = |t: &str| Some(t.to_string());
+        assert_eq!(nuevo("falda de lentejuelas", &[]), es("falda1"));
+        assert_eq!(nuevo("Falda", &["falda", "falda1", "falda4", "faldax"]), es("falda5"), "sigue al mayor, sin rellenar huecos");
+        assert_eq!(nuevo("falda", &["falda9"]), es("fald10"), "nunca más de 6");
+        assert_eq!(nuevo("falda", &["falda9", "fald10"]), es("fald11"));
+        assert_eq!(nuevo("top", &["top9"]), es("top10"));
+        assert_eq!(nuevo("el pantalón", &[]), es("panta1"), "sin artículos ni acentos");
+        assert_eq!(nuevo("niño", &[]), es("nino1"));
+        assert_eq!(nuevo("  ", &[]), None);
+        assert_eq!(nuevo("de ¡!", &[]), None);
+    }
+
+    #[test]
+    fn el_codigo_sugerido_no_repite_registrados_impresos_ni_los_de_la_lista() {
+        let mut b = Base::en_memoria_v3().unwrap();
+        let falda = b.agregar_producto("falda", None).unwrap();
+        b.registrar_codigo("FALDA1", falda, 100.0, None).unwrap();
+        assert_eq!(b.sugerir_codigo("falda", &[], 6).unwrap().as_deref(), Some("falda2"));
+        assert_eq!(b.sugerir_codigo("falda", &["Falda2".into()], 6).unwrap().as_deref(), Some("falda3"));
+        let m = crate::ventas::Momento { fecha: "2026-12-11".into(), hora: "10:00:00".into() };
+        b.registrar_impresion("falda6", 1, 1, &m, None).unwrap();
+        assert_eq!(b.sugerir_codigo("falda", &[], 6).unwrap().as_deref(), Some("falda7"));
+    }
 
     #[test]
     fn lo_que_mejor_coincide_sale_primero() {

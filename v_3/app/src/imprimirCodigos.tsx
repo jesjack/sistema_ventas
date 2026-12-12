@@ -123,6 +123,8 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
 
 export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto: string) => void }) {
   const [renglones, setRenglones] = useState<Renglon[]>(borrador)
+  const refRenglones = useRef(renglones)
+  refRenglones.current = renglones
   const [codigo, setCodigo] = useState('')
   // El código buscado: registrado (con su producto y precio) o nuevo.
   const [buscado, setBuscado] = useState<{ codigo: string; producto: string; precio: number } | { codigo: string; nuevo: true } | null>(null)
@@ -177,6 +179,38 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       vigente = false
     }
   }, [sinCodigoRegistrado, producto.nombre, precio])
+  // CÓDIGO SUGERIDO: con producto y precio, y el código vacío, se deja escrito uno nuevo. Solo se
+  // cambia solo mientras siga siendo el sugerido: lo que escriba la persona no se toca (y si lo
+  // borra, no reaparece hasta que cambie el producto o el precio).
+  const sugerido = useRef<string | null>(null)
+  const refEscrito = useRef(codigo)
+  refEscrito.current = codigo
+  useEffect(() => {
+    const libre = () => !refEscrito.current.trim() || refEscrito.current === sugerido.current
+    if (!libre()) return
+    const nombre = producto.nombre.trim()
+    if (!nombre || !precio.trim()) {
+      if (sugerido.current !== null && refEscrito.current === sugerido.current) {
+        setCodigo('')
+        setBuscado(null)
+      }
+      sugerido.current = null
+      return
+    }
+    let vigente = true
+    invoke<string | null>('sugerir_codigo', { producto: nombre, ocupados: refRenglones.current.map((r) => r.codigo) }).then(
+      (c) => {
+        if (!vigente || !c || !libre()) return
+        sugerido.current = c
+        setCodigo(c)
+        setBuscado({ codigo: c, nuevo: true })
+      },
+      () => {},
+    )
+    return () => {
+      vigente = false
+    }
+  }, [producto.nombre, precio])
   const [error, setError] = useState<string | null>(null)
   const [imprimiendo, setImprimiendo] = useState(false)
   // HISTORIAL: las impresiones pasadas, para volver a llenar la lista.
@@ -252,9 +286,8 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       setBuscado({ codigo: c, producto: r.producto, precio: r.precio })
       requestAnimationFrame(() => refPiezas.current?.select())
     } else {
+      // El producto y el precio ya escritos se quedan (el código puede escribirse al final).
       setBuscado({ codigo: c, nuevo: true })
-      setProducto({ nombre: '', id: null })
-      setPrecio('')
     }
   }
   // El escáner, con la pantalla abierta, escribe aquí.
@@ -296,6 +329,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
         ? rs.map((r) => (r.codigo.toLowerCase() === nuevo.codigo.toLowerCase() ? { ...r, piezas: r.piezas + n } : r))
         : [...rs, nuevo],
     )
+    sugerido.current = null
     setCodigo('')
     setBuscado(null)
     setProducto({ nombre: '', id: null })
@@ -335,8 +369,6 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
   const marco = useMarcoHoja(refHoja, [])
   const hoja = useRef<NexSheetsController | null>(null)
   const [porQuitar, setPorQuitar] = useState(false)
-  const refRenglones = useRef(renglones)
-  refRenglones.current = renglones
   const editable = ({ row, column }: { row: number; column: number }) => {
     const r = refRenglones.current[row]
     if (!r) return false
@@ -416,7 +448,9 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
   const registrado = buscado !== null && !('nuevo' in buscado) ? buscado : null
   const estadoCodigo = !buscado
     ? 'Escriba o escanee el código y pulse Intro.'
-    : nuevo
+    : nuevo && codigo === sugerido.current
+      ? 'Código nuevo sugerido: puede dejarlo o escribir otro; se registrará al imprimir.'
+      : nuevo
       ? 'Código nuevo: elija el producto y el precio; se registrará al imprimir.'
       : 'Código registrado: se imprime con su producto y su precio.'
 
@@ -448,6 +482,10 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           onOptionSelect={(o) => {
             setCodigo(o.label)
             void buscar(o.label)
+          }}
+          onFocus={(e) => {
+            // El sugerido queda seleccionado: escribir encima lo reemplaza.
+            if (codigo && codigo === sugerido.current) e.currentTarget.select()
           }}
           onKeyDown={intro(() => void buscar(codigo))}
           trailing={lupa('codigo', 'Elegir de todos los códigos registrados')}

@@ -282,6 +282,12 @@ fn buscar_codigo(estado: tauri::State<'_, Compartido>, codigo: String) -> Result
     })
 }
 
+/// Un código nuevo para el producto (Imprimir códigos lo deja escrito). `ocupados`: los de la lista.
+#[tauri::command]
+fn sugerir_codigo(estado: tauri::State<'_, Compartido>, producto: String, ocupados: Vec<String>) -> Result<Option<String>, String> {
+    con_base(&estado, |b| b.sugerir_codigo(&producto, &ocupados, MAX_LARGO_CODIGO).map_err(|e| e.to_string()))
+}
+
 #[tauri::command]
 fn info_base(estado: tauri::State<'_, Compartido>) -> Result<InfoBase, String> {
     let (ruta, sesion) = {
@@ -1393,7 +1399,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {
