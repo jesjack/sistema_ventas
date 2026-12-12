@@ -683,7 +683,7 @@ struct EtiquetasImpresas {
 }
 
 /// Registra los códigos nuevos (si falla, no se imprime nada: así no salen etiquetas que el escáner
-/// no reconocería), arma las etiquetas de 3 piezas con la leyenda del precio, las imprime (en otro
+/// no reconocería), arma las etiquetas de 4 piezas con la leyenda del precio, las imprime (en otro
 /// hilo: tarda) y deja constancia de cada código impreso.
 #[tauri::command]
 async fn imprimir_codigos(

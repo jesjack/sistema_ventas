@@ -1,13 +1,13 @@
 //! UNA etiqueta de prueba en la NIIMBOT (no registra nada en la base). Antes, el puerto en crudo:
 //! `stty -F /dev/ttyACM0 115200 raw -echo clocal min 0 time 1`
-//! Uso: cargo run --example etiqueta_prueba -- /dev/ttyACM0 [densidad, 1 a 5] [código, p. ej. DENS2] [piezas, 3 o 4]
+//! Uso: cargo run --example etiqueta_prueba -- /dev/ttyACM0 [densidad, 1 a 5] [código, p. ej. DENS2]
 //! Con `CAJA_PBM=ruta` solo guarda la imagen, sin imprimir.
 
 use std::fs::File;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use nucleo::etiqueta::{Acomodo, Niimbot, Transporte, etiqueta_vertical, etiqueta_vertical_de, leyenda_con_precio};
+use nucleo::etiqueta::{Niimbot, PIEZAS_POR_ETIQUETA, Transporte, etiqueta_vertical, leyenda_con_precio};
 
 struct Puerto(File);
 
@@ -44,11 +44,8 @@ fn main() -> Result<(), String> {
     }
     let texto = std::env::args().nth(3).unwrap_or_else(|| "PRUEBA".into());
     let t = texto.as_str();
-    let mapa = match std::env::args().nth(4).as_deref() {
-        // 4 piezas, a 2 mm y 1 mm arriba del borde: con la leyenda de precio, como una de verdad.
-        Some("4") => etiqueta_vertical_de(&[Some(t); 4], &[(t, &leyenda_con_precio(t, 200.0))], Acomodo { piezas: 4, separacion: 16, subir: 8 })?,
-        _ => etiqueta_vertical(&[Some(t); 3], &[(t, t)])?,
-    };
+    // Igual que una de verdad: el acomodo de la caja y la leyenda con precio.
+    let mapa = etiqueta_vertical(&[Some(t); PIEZAS_POR_ETIQUETA], &[(t, &leyenda_con_precio(t, 200.0))])?;
     if let Ok(salida) = std::env::var("CAJA_PBM") {
         let puntos: String = mapa.negro.iter().map(|n| if *n { "1 " } else { "0 " }).collect();
         return std::fs::write(salida, format!("P1\n{} {}\n{puntos}\n", mapa.ancho, mapa.alto)).map_err(|e| e.to_string());

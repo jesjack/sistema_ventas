@@ -1,5 +1,5 @@
 //! Etiquetas de código de barras para la NIIMBOT B1, como la v2 (`v_2/hardware/barcode_printer.py`
-//! y la librería `niimprint`): Code 128, la etiqueta vertical de 3 piezas para recortar y el
+//! y la librería `niimprint`): Code 128, la etiqueta vertical de 4 piezas (la v2: 3) para recortar y el
 //! protocolo de la impresora. Solo arma imágenes y bytes; el puerto serie es de la app.
 //!
 //! Se prueba contra `pruebas_v2/etiquetas_v2.json` (código real de la v2): los módulos de Code 128,
@@ -201,8 +201,12 @@ pub const ALTO_PX: usize = 224;
 const PX_POR_MM: usize = 8;
 /// Arriba, derecha, abajo, izquierda (de la etiqueta en horizontal), como la v2.
 pub const MARGENES: [usize; 4] = [3 * PX_POR_MM, 2 * PX_POR_MM, 0, 3 * PX_POR_MM];
-pub const PIEZAS_POR_ETIQUETA: usize = 3;
-const SEPARACION_PIEZAS_PX: usize = 3 * PX_POR_MM;
+pub const PIEZAS_POR_ETIQUETA: usize = 4;
+/// El de la tienda, elegido con muestras impresas (2026-12-11): 4 piezas a 2 mm, y los códigos a 1 mm
+/// del borde de abajo.
+pub const ACOMODO: Acomodo = Acomodo { piezas: PIEZAS_POR_ETIQUETA, separacion: 2 * PX_POR_MM, subir: PX_POR_MM };
+/// El de la v2: 3 piezas a 3 mm, pegadas al borde de abajo (para comparar con ella en las pruebas).
+pub const ACOMODO_V2: Acomodo = Acomodo { piezas: 3, separacion: 3 * PX_POR_MM, subir: 0 };
 
 /// `round()` de Python: a la mitad, al par.
 fn redondear(x: f64) -> i64 {
@@ -307,10 +311,10 @@ fn linea_punteada(mapa: &mut Mapa, x0: i64, x1: i64, y: i64) {
     }
 }
 
-/// La etiqueta en vertical: 3 piezas apiladas (None = hueco), con líneas punteadas entre ellas, y
+/// La etiqueta en vertical: 4 piezas apiladas (None = hueco), con líneas punteadas entre ellas, y
 /// girada 90° a la izquierda (`componer_vertical` de la v2). `leyendas`: el texto bajo cada código.
 pub fn etiqueta_vertical(textos: &[Option<&str>], leyendas: &[(&str, &str)]) -> Result<Mapa, String> {
-    etiqueta_vertical_de(textos, leyendas, Acomodo { piezas: PIEZAS_POR_ETIQUETA, separacion: SEPARACION_PIEZAS_PX, subir: 0 })
+    etiqueta_vertical_de(textos, leyendas, ACOMODO)
 }
 
 /// Cómo se reparten las piezas en la etiqueta, en píxeles (8 por mm).
@@ -350,7 +354,7 @@ pub fn etiqueta_vertical_de(textos: &[Option<&str>], leyendas: &[(&str, &str)], 
     Ok(lienzo.girada_izquierda())
 }
 
-/// [("ABC", 2), ("XYZ", 4)] → etiquetas de 3 piezas en orden; la última con huecos (`None`).
+/// [("ABC", 2), ("XYZ", 4)] → etiquetas de 4 piezas en orden; la última con huecos (`None`).
 pub fn repartir_en_etiquetas<'a>(piezas: &[(&'a str, usize)]) -> Vec<Vec<Option<&'a str>>> {
     let seguidas: Vec<&str> = piezas.iter().flat_map(|(c, n)| std::iter::repeat_n(*c, *n)).collect();
     let mut etiquetas: Vec<Vec<Option<&str>>> = seguidas.chunks(PIEZAS_POR_ETIQUETA).map(|c| c.iter().map(|x| Some(*x)).collect()).collect();
@@ -609,7 +613,7 @@ mod pruebas {
         let c = casos();
         let v2 = mapa_de(&c["etiqueta"]);
         let leyendas: Vec<(&str, &str)> = c["etiqueta"]["leyendas"].as_object().unwrap().iter().map(|(k, v)| (k.as_str(), v.as_str().unwrap())).collect();
-        let v3 = etiqueta_vertical(&[Some("A1B2C3"), None, Some("123456")], &leyendas).unwrap();
+        let v3 = etiqueta_vertical_de(&[Some("A1B2C3"), None, Some("123456")], &leyendas, ACOMODO_V2).unwrap();
         assert_eq!((v3.ancho, v3.alto), (ANCHO_PX, ALTO_PX));
         assert_eq!(distintos(&v2, &v3), 0, "píxeles distintos");
     }
@@ -667,10 +671,25 @@ mod pruebas {
     }
 
     #[test]
-    fn repartir_y_leyenda_como_la_v2() {
+    fn caben_4_piezas_completas_a_1_mm_del_borde() {
+        let m = etiqueta_vertical(&[Some("ABCDEF"); 4], &[("ABCDEF", "20000ABCDEF")]).unwrap();
+        let v2 = etiqueta_vertical_de(&[Some("ABCDEF"); 3], &[("ABCDEF", "20000ABCDEF")], ACOMODO_V2).unwrap();
+        assert_eq!((m.ancho, m.alto), (ANCHO_PX, ALTO_PX));
+        // En la primera pieza (a la izquierda, sin líneas punteadas): renglones con tinta.
+        let tinta = |m: &Mapa| {
+            let y: Vec<usize> = (0..m.alto).filter(|&y| (0..90).any(|x| m.en(x, y))).collect();
+            (y[0], *y.last().unwrap())
+        };
+        let (arriba, abajo) = tinta(&m);
+        let (arriba_v2, abajo_v2) = tinta(&v2);
+        assert_eq!((arriba_v2 - arriba, abajo_v2 - abajo), (PX_POR_MM, PX_POR_MM), "subido 1 mm, del mismo largo");
+    }
+
+    #[test]
+    fn repartir_de_a_4_y_leyenda_como_la_v2() {
         let e = repartir_en_etiquetas(&[("ABC", 2), ("XYZ", 4)]);
-        assert_eq!(e, vec![vec![Some("ABC"), Some("ABC"), Some("XYZ")], vec![Some("XYZ"), Some("XYZ"), Some("XYZ")]]);
-        assert_eq!(repartir_en_etiquetas(&[("A", 1)]), vec![vec![Some("A"), None, None]]);
+        assert_eq!(e, vec![vec![Some("ABC"), Some("ABC"), Some("XYZ"), Some("XYZ")], vec![Some("XYZ"), Some("XYZ"), None, None]]);
+        assert_eq!(repartir_en_etiquetas(&[("A", 1)]), vec![vec![Some("A"), None, None, None]]);
         assert_eq!(leyenda_con_precio("ABCDEF", 100.0), "10000ABCDEF");
         assert_eq!(leyenda_con_precio("X", 99.5), "9950X");
     }

@@ -32,9 +32,9 @@ pub struct EstadoEtiquetadora {
     conectada: bool,
 }
 
-/// Cuánto calor (1 a 5). La v2 usaba 1 y dejaba manchas blancas; elegida con muestras impresas de 1, 2
-/// y 3 (2026-12-11, `nucleo/examples/etiqueta_prueba.rs`).
-const DENSIDAD: u8 = 3;
+/// Cuánto calor (1 a 5). La v2 usaba 1 y dejaba manchas blancas; elegida con muestras impresas
+/// de 1 a 5, con el firmware 5.22 parchado (2026-12-11, `nucleo/examples/etiqueta_prueba.rs`).
+const DENSIDAD: u8 = 5;
 
 const SIMULADA: &str = "simulada: las etiquetas se guardan como ultima_etiqueta_N.pbm junto a la base";
 

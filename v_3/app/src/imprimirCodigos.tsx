@@ -1,4 +1,4 @@
-// IMPRIMIR CÓDIGOS: varias piezas en las mismas etiquetas (3 por etiqueta) en la NIIMBOT, y los
+// IMPRIMIR CÓDIGOS: varias piezas en las mismas etiquetas (4 por etiqueta) en la NIIMBOT, y los
 // códigos nuevos se registran en el mismo paso con su producto y precio (como imprimir_varios_codigos
 // de la v2). Las reglas, el registro y la impresión están en Rust (`imprimir_codigos`).
 
@@ -15,7 +15,8 @@ import { useMarcoHoja } from './marcoHoja.ts'
 const ENCABEZADOS = ['Código', 'Producto', 'Precio', 'Piezas', 'Nuevo']
 const moneda = new Intl.NumberFormat(IDIOMA_HOJAS, FORMATO_MONEDA)
 
-const PIEZAS_POR_ETIQUETA = 3
+// Igual que en nucleo/src/etiqueta.rs.
+const PIEZAS_POR_ETIQUETA = 4
 
 interface Renglon {
   codigo: string
@@ -464,7 +465,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
         </span>
       </div>
       <p className="caja__nota">
-        Agregue cada código con su producto, su precio y cuántas piezas imprimir. Caben 3 piezas por etiqueta, aunque sean de códigos
+        Agregue cada código con su producto, su precio y cuántas piezas imprimir. Caben {PIEZAS_POR_ETIQUETA} piezas por etiqueta, aunque sean de códigos
         distintos.
       </p>
       <div className="caja__imprimir-campos">

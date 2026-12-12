@@ -539,5 +539,7 @@ las muestras de densidad se imprimieron a las 20:08: la 3 se eligió CON el parc
 parchado reportan la misma versión. Copias de ambos y cómo volver a ponerlos: `~/niimbot-firmware/`. Prueba sin registrar nada:
 `nucleo/examples/etiqueta_prueba.rs`.
 
-**Densidad de las etiquetas (2026-12-11).** Pasa de 1 (la de la v2) a 3: con 1 salían manchas blancas; la
-eligió el usuario con muestras de 1, 2 y 3.
+**Etiquetas: densidad y acomodo (2026-12-11).** Elegidos por el usuario con muestras impresas (firmware
+parchado): densidad 5 (la v2: 1, con manchas blancas) y 4 piezas por etiqueta a 2 mm (la v2: 3 a 3 mm), con
+los códigos a 1 mm del borde de abajo, porque el corte de los rollos genéricos se lo comía (2 mm fue
+demasiado). `ACOMODO` en `nucleo/src/etiqueta.rs`; `ACOMODO_V2` queda para comparar con la v2.
