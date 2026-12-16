@@ -459,6 +459,21 @@ fn paquetes_imagen(mapa: &Mapa) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// ¿La respuesta al "¿cómo vas?" (0xA3) dice que la etiqueta ya terminó?
+/// - 4 bytes (la que espera la v2, `struct.unpack(">HBB")`): página, impreso 0 y avance 0. Aceptar
+///   cualquier largo con 0 y 0 cerraba al empezar: la B1 se detenía a un tercio de la etiqueta.
+/// - 10 bytes (la B1 con el firmware 5.22, `niimbot.log` del 2026-12-15): página (2 bytes), impreso
+///   (%), avance del papel (%) y seis más. Mientras imprime: página 0, impreso 1..98, avance 0.
+///   Al terminar: página 1, impreso 100 y avance 100. Antes solo se aceptaban 4 bytes, así que con
+///   esta respuesta siempre se esperaban los 15 s completos.
+pub fn termino(d: &[u8]) -> bool {
+    match d.len() {
+        4 => d[2] == 0 && d[3] == 0,
+        10 => u16::from_be_bytes([d[0], d[1]]) >= 1 && d[2] == 100 && d[3] == 100,
+        _ => false,
+    }
+}
+
 /// Por donde habla con la impresora (el puerto serie en la app; uno falso en las pruebas).
 pub trait Transporte {
     fn escribir(&mut self, datos: &[u8]) -> Result<(), String>;
@@ -550,14 +565,11 @@ impl<T: Transporte> Niimbot<T> {
             self.transporte.escribir(&p)?;
         }
         self.preguntar(0xE3, &[1], 1)?;
-        // Hasta que termine (progreso 0 y 0), máximo 15 s; luego cerrar la impresión. EXACTAMENTE
-        // como la v2: `struct.unpack(">HBB", data)` solo acepta 4 bytes; si la respuesta trae más
-        // (la B1), el error se ignora y se sigue esperando. Aceptar 4 o más leía el progreso en 0
-        // al empezar y cerraba en seguida: la B1 se detenía a un tercio de la etiqueta.
+        // Hasta que la B1 diga que terminó (ver `termino`), máximo 15 s; luego cerrar la impresión.
         let limite = std::time::Instant::now() + Duration::from_secs(15);
         while std::time::Instant::now() < limite {
             if let Ok(d) = self.preguntar(0xA3, &[1], 16) {
-                if d.len() == 4 && d[2] == 0 && d[3] == 0 {
+                if termino(&d) {
                     break;
                 }
             }
@@ -668,6 +680,58 @@ mod pruebas {
         }
         assert_eq!(tipos.iter().filter(|&&t| t == 0x54).count(), 2);
         assert_eq!(tipos.iter().filter(|&&t| t == 0xF3).count(), 2);
+    }
+
+    /// Las respuestas REALES de la B1 (firmware 5.22) a 0xA3 durante una etiqueta, de `niimbot.log`.
+    const AVANCE_B1: [&str; 9] = [
+        "00000100024300010000", "00001200026700010000", "00002100028b00010000", "0000320002af00010000",
+        "0000410002d200010000", "0000510002f600010000", "00006200031b00010000", "00016464031f00000000",
+        "00016464031f00000000",
+    ];
+    fn hex(h: &str) -> Vec<u8> {
+        (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect()
+    }
+
+    #[test]
+    fn el_fin_se_lee_de_la_respuesta_de_la_b1() {
+        let avance: Vec<bool> = AVANCE_B1.iter().map(|h| termino(&hex(h))).collect();
+        assert_eq!(avance, [false, false, false, false, false, false, false, true, true]);
+        assert!(termino(&[0, 1, 0, 0]), "la de 4 bytes de la v2 sigue valiendo");
+        assert!(!termino(&[0, 0, 0, 0, 2, 0x43, 0, 1, 0, 0]), "0 y 0 en la de 10 bytes es el arranque, no el fin");
+    }
+
+    #[test]
+    fn deja_de_preguntar_en_cuanto_la_b1_termina() {
+        struct B1 {
+            preguntas: usize,
+            respuestas: Vec<u8>,
+        }
+        impl Transporte for B1 {
+            fn escribir(&mut self, datos: &[u8]) -> Result<(), String> {
+                let tipo = datos[2];
+                match tipo {
+                    0x85 => {}
+                    0xA3 => {
+                        let d = hex(AVANCE_B1[self.preguntas.min(AVANCE_B1.len() - 1)]);
+                        self.preguntas += 1;
+                        self.respuestas.extend(paquete(tipo + 16, &d));
+                    }
+                    0x21 | 0x23 => self.respuestas.extend(paquete(tipo + 16, &[1])),
+                    _ => self.respuestas.extend(paquete(tipo.wrapping_add(1), &[1])),
+                }
+                Ok(())
+            }
+            fn leer(&mut self) -> Result<Vec<u8>, String> {
+                Ok(std::mem::take(&mut self.respuestas))
+            }
+            fn esperar(&mut self, _: Duration) {}
+        }
+        let c = casos();
+        let mut n = Niimbot::nueva(B1 { preguntas: 0, respuestas: Vec::new() });
+        let inicio = std::time::Instant::now();
+        n.imprimir(&mapa_de(&c["etiqueta"]), 5).unwrap();
+        assert_eq!(n.transporte().preguntas, 8, "pregunta hasta la primera respuesta de 100 y 100");
+        assert!(inicio.elapsed() < Duration::from_secs(1), "no se queda esperando los 15 s");
     }
 
     #[test]

@@ -1,6 +1,7 @@
-//! UNA etiqueta de prueba en la NIIMBOT (no registra nada en la base). Antes, el puerto en crudo:
+//! Etiquetas de prueba en la NIIMBOT, una por densidad (no registra nada en la base). Antes, el puerto en crudo:
 //! `stty -F /dev/ttyACM0 115200 raw -echo clocal min 0 time 1`
-//! Uso: cargo run --example etiqueta_prueba -- /dev/ttyACM0 [densidad, 1 a 5] [código, p. ej. DENS2]
+//! Uso: cargo run --example etiqueta_prueba -- /dev/ttyACM0 [densidades, p. ej. 5 o 5,3] [código, p. ej. DENS2]
+//! Cada línea lleva los segundos desde el inicio; al final, lo que tardó cada etiqueta.
 //! Con `CAJA_IMAGEN=ruta` imprime esa imagen (PBM de texto, P1, 384 x 224) en lugar del código.
 //! Con `CAJA_PBM=ruta` solo guarda la imagen, sin imprimir.
 
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use nucleo::etiqueta::{ALTO_PX, ANCHO_PX, Mapa, Niimbot, PIEZAS_POR_ETIQUETA, Transporte, etiqueta_vertical, leyenda_con_precio};
 
-struct Puerto(File);
+struct Puerto(File, Instant);
 
 impl Transporte for Puerto {
     fn escribir(&mut self, datos: &[u8]) -> Result<(), String> {
@@ -18,7 +19,7 @@ impl Transporte for Puerto {
         // Cada paquete sale solo (la app usa tcdrain, ver etiquetadora.rs).
         std::thread::sleep(Duration::from_millis(3));
         if datos[2] != 0x85 {
-            println!("ENVÍA  {:02x?}", &datos[2..datos.len().min(14)]);
+            println!("{:7.3} ENVÍA  {:02x?}", self.1.elapsed().as_secs_f64(), &datos[2..datos.len().min(14)]);
         }
         Ok(())
     }
@@ -31,7 +32,7 @@ impl Transporte for Puerto {
             todo.extend_from_slice(&b[..n]);
         }
         if !todo.is_empty() {
-            println!("RECIBE {todo:02x?}");
+            println!("{:7.3} RECIBE {todo:02x?}", self.1.elapsed().as_secs_f64());
         }
         Ok(todo)
     }
@@ -51,8 +52,11 @@ fn leer_pbm(texto: &str) -> Result<Mapa, String> {
 
 fn main() -> Result<(), String> {
     let ruta = std::env::args().nth(1).ok_or("Falta el puerto, p. ej. /dev/ttyACM0")?;
-    let densidad: u8 = std::env::args().nth(2).map_or(Ok(1), |d| d.parse()).map_err(|_| "Densidad: 1 a 5")?;
-    if !(1..=5).contains(&densidad) {
+    let densidades: Vec<u8> = match std::env::args().nth(2) {
+        Some(d) => d.split(',').map(|x| x.trim().parse().map_err(|_| "Densidad: 1 a 5")).collect::<Result<_, _>>()?,
+        None => vec![1],
+    };
+    if densidades.iter().any(|d| !(1..=5).contains(d)) {
         return Err("Densidad: 1 a 5".into());
     }
     let texto = std::env::args().nth(3).unwrap_or_else(|| "PRUEBA".into());
@@ -69,9 +73,14 @@ fn main() -> Result<(), String> {
         return std::fs::write(salida, format!("P1\n{} {}\n{puntos}\n", mapa.ancho, mapa.alto)).map_err(|e| e.to_string());
     }
     let puerto = File::options().read(true).write(true).open(&ruta).map_err(|e| format!("{ruta}: {e}"))?;
-    let mut n = Niimbot::nueva(Puerto(puerto));
+    let mut n = Niimbot::nueva(Puerto(puerto, Instant::now()));
     if !n.responde()? {
         return Err("La etiquetadora no contesta.".into());
     }
-    n.imprimir(&mapa, densidad)
+    for d in densidades {
+        let inicio = Instant::now();
+        n.imprimir(&mapa, d)?;
+        println!("== densidad {d}: {:.1} s en total", inicio.elapsed().as_secs_f64());
+    }
+    Ok(())
 }
