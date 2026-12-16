@@ -236,7 +236,12 @@ impl Base {
     }
 
     pub fn otorgar_permiso(&mut self, usuario_id: i64, permiso: Permiso) -> Result<(), ErrorBase> {
-        self.con.execute("INSERT OR IGNORE INTO permisos_usuario (usuario_id, permiso) VALUES (?1, ?2)", params![usuario_id, permiso.clave()])?;
+        // ON CONFLICT y no OR IGNORE: OR IGNORE también calla un CHECK que falla (así se perdía
+        // "editar_codigos" antes del esquema 9, sin ningún error).
+        self.con.execute(
+            "INSERT INTO permisos_usuario (usuario_id, permiso) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+            params![usuario_id, permiso.clave()],
+        )?;
         Ok(())
     }
 
@@ -562,6 +567,26 @@ mod pruebas {
         assert_eq!(base.permisos(duena).unwrap(), vec![Permiso::AbrirCajaSinLimite]);
         base.quitar_permiso(duena, Permiso::AbrirCajaSinLimite).unwrap();
         assert!(base.permisos(duena).unwrap().is_empty());
+    }
+
+    #[test]
+    fn cada_permiso_se_guarda_y_se_lee() {
+        // Que la tabla acepte TODOS los permisos (el CHECK del esquema 2 no conocía "editar_codigos").
+        let (mut base, _, _, otro) = base_con_usuarios();
+        let dev = {
+            base.con.execute("INSERT INTO usuarios_sistema (nombre_usuario, sistema_operativo) VALUES ('dev', 'Linux')", []).unwrap();
+            base.con.last_insert_rowid()
+        };
+        base.otorgar_permiso(dev, Permiso::Desarrollador).unwrap();
+        for permiso in Permiso::TODOS {
+            base.cambiar_permiso(dev, otro, permiso, true).unwrap();
+            assert!(base.tiene_permiso(otro, permiso).unwrap(), "no se guardó {}", permiso.clave());
+        }
+        let mut todos = base.permisos(otro).unwrap();
+        todos.sort_by_key(|p| p.clave());
+        assert_eq!(todos.len(), Permiso::TODOS.len());
+        base.cambiar_permiso(dev, otro, Permiso::EditarCodigos, false).unwrap();
+        assert!(!base.tiene_permiso(otro, Permiso::EditarCodigos).unwrap());
     }
 
     #[test]

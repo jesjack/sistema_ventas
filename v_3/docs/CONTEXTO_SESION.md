@@ -586,6 +586,13 @@ con VER CÓDIGOS podía editar; ahora el botón Editar sale deshabilitado sin é
 (`Permiso::SOLO_A_MANO`): DEFAULT no lo puede llevar, un usuario nuevo no lo hereda y ser
 desarrollador NO lo incluye. **Nadie lo tiene todavía**: darlo en Desarrollador → Permisos
 (p. ej. jesjack, nancy) o `cargo run --bin permisos -- <base> <usuario> editar_codigos`.
+**Corregido en la 3.0.0-beta.7:** en la beta.6 el permiso NO se guardaba (sin ✓ y sin error): el
+`CHECK` de `permisos_usuario` (esquema 2) solo aceptaba los tres permisos viejos, y `INSERT OR
+IGNORE` en SQLite también calla un CHECK que falla. Esquema **v9** rehace la tabla con
+`editar_codigos`; los INSERT de permisos usan `ON CONFLICT DO NOTHING` (solo ignora el duplicado).
+Prueba `cada_permiso_se_guarda_y_se_lee` (falla sin la v9). Migración probada sobre una copia de
+`/var/lib/sistema-ventas/ventas.db`: 8 → 9, los 7 permisos intactos, `integrity_check` ok. **Ojo con
+`OR IGNORE`** al agregar valores a una columna con CHECK.
 **Hallazgo NexFluid (documentado, sin enviar):** `docs/hallazgo_nexmenu_webkit.md` con evidencia en
 `docs/evidencia/nexmenu_webkit/`. WebKitGTK 2.50.4 calcula `height: fit-content` de un grid
 posicionado como todo el alto disponible (WebKit 260461/270334) y el popover lo trae del navegador:

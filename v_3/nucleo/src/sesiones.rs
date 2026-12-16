@@ -128,10 +128,11 @@ impl Base {
                 )?;
                 if con_permisos {
                     tx.execute(
-                        "INSERT OR IGNORE INTO permisos_usuario (usuario_id, permiso)
+                        "INSERT INTO permisos_usuario (usuario_id, permiso)
                          SELECT ?1, p.permiso FROM permisos_usuario p
                          WHERE p.permiso NOT IN ('desarrollador', 'editar_codigos')
-                           AND p.usuario_id = (SELECT id FROM usuarios_sistema WHERE nombre_usuario = ?2 ORDER BY id LIMIT 1)",
+                           AND p.usuario_id = (SELECT id FROM usuarios_sistema WHERE nombre_usuario = ?2 ORDER BY id LIMIT 1)
+                         ON CONFLICT DO NOTHING",
                         params![nuevo, USUARIO_PLANTILLA],
                     )?;
                 }
