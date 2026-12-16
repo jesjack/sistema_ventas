@@ -542,9 +542,28 @@ parchado reportan la misma versión. Copias de ambos y cómo volver a ponerlos: 
 **Etiquetas: densidad y acomodo (2026-12-11).** Elegidos por el usuario con muestras impresas (firmware
 parchado): densidad 5 (la v2: 1, con manchas blancas) y 4 piezas por etiqueta a 2 mm (la v2: 3 a 3 mm), con
 los códigos a 1 mm del borde de abajo, porque el corte de los rollos genéricos se lo comía (2 mm fue
-demasiado). `ACOMODO` en `nucleo/src/etiqueta.rs`; `ACOMODO_V2` queda para comparar con la v2.
+demasiado). `ACOMODO` en `nucleo/src/etiqueta.rs`; `ACOMODO_V2` queda para comparar con la v2 (desde 2026-12-16 el milímetro es solo de la última etiqueta y los márgenes se editan: ver abajo).
 
 **Varias etiquetas (2026-12-16).** La primera etiqueta podía imprimir y la siguiente quedaba sin salir
 porque el bucle empezaba otra página sin esperar a que terminara la anterior. Ahora
 `Niimbot::imprimir` espera el cierre de progreso y la confirmación `0xF3` de cada etiqueta; la
 etiquetadora solo recibe la siguiente página después de que termina la anterior.
+
+**Fin de cada etiqueta y márgenes (2026-12-16).** Con el 5.22 la B1 contesta al avance (`0xA3`) con
+10 bytes: página (2), impreso %, avance del papel %, y seis más (dos parecen un contador; dos valen 1
+mientras imprime). Fin = página 1, impreso 100 y avance 100 (`etiqueta::termino`; la de 4 bytes de la
+v2 sigue valiendo). Antes solo se aceptaba la de 4, así que CADA etiqueta esperaba los 15 s completos:
+~19.5 s por etiqueta → **~9.5 s** (medido en la B1 real). De esos 9.5: ~5 s de preparación (el medio
+segundo tras cada orden, como la v2: no recortar sin probar, ver 2026-11-28) y ~4.3 s de quemado. El
+quemado tarda lo mismo con densidad 5 que con 3: la lentitud de cada etiqueta NO es el calor (es el
+5.22 o el parche; no hay registro del firmware original para comparar). Se queda la densidad 5.
+**Márgenes editables:** Imprimir códigos → Márgenes. Los cuatro lados en mm de la etiqueta COMO SALE
+(leyendo los códigos, izquierda/derecha = arriba/abajo), porque el rollo a veces entra torcido y sale
+cargado a un lado; vista previa e "Imprimir 2 de prueba" (sin guardar). Se guardan en
+`etiquetadora.json` junto a la base (de la impresora, no de cada cuenta). El milímetro "hacia
+arriba" para el corte del rollo ahora es SOLO de la última etiqueta de cada impresión
+(`etiquetas_de_una_impresion`, `SUBIR_AL_CORTE_TIENDA`, también editable): las intermedias salen con
+los márgenes de la v2. Candado "Tamaño fijo" (empieza cerrado): lo que sube un margen lo baja el
+opuesto, la impresión solo se corre. **Los de la tienda** (elegidos con etiquetas reales impresas,
+salieron centradas): arriba 3, derecha 5, abajo 0, izquierda 0, 1 al corte; copiados a
+`/var/lib/sistema-ventas/etiquetadora.json` (los lee la caja desde la 3.0.0-beta.5).

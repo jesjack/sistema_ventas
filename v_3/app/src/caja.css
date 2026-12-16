@@ -611,6 +611,65 @@ body,
   gap: 4px;
 }
 
+/* Márgenes de las etiquetas: los cuatro campos alrededor de la vista previa. Todo se encoge con
+   el panel (la vista previa no pasa de su tamaño real, 384 x 224). */
+.caja__margenes {
+  min-width: 0;
+}
+.caja__margenes-cruz {
+  display: grid;
+  grid-template-columns: minmax(84px, 130px) minmax(0, 384px) minmax(84px, 130px);
+  grid-template-areas: '. arriba .' 'izquierda vista derecha' '. abajo .';
+  justify-content: center;
+  align-items: center;
+  gap: 6px 10px;
+}
+.caja__margenes-cruz > .caja__margenes-vista {
+  grid-area: vista;
+}
+.caja__margenes-arriba { grid-area: arriba; width: min(130px, 100%); justify-self: center; }
+.caja__margenes-abajo { grid-area: abajo; width: min(130px, 100%); justify-self: center; }
+.caja__margenes-izquierda { grid-area: izquierda; min-width: 0; }
+.caja__margenes-derecha { grid-area: derecha; min-width: 0; }
+.caja__margenes-vista {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.caja__margenes-vista canvas {
+  width: 100%;
+  max-width: 384px;
+  height: auto;
+  aspect-ratio: 384 / 224;
+  image-rendering: pixelated;
+  border: 1px solid var(--nx-border, #999);
+  border-radius: 6px;
+  background: #fff;
+}
+.caja__margenes-candado {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.caja__margenes-corte {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+}
+.caja__margenes-corte > .caja__margenes-vista {
+  width: min(288px, 100%);
+}
+.caja__margenes-corte > :last-child {
+  flex: 1 1 180px;
+  max-width: 260px;
+}
+
 /* ---- Cámaras (fase 5): Información del DVR ---- */
 /* min-width: 0, o el contenido ensancha la columna y saca de la pantalla los botones de la derecha. */
 .caja__camaras { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; overflow: auto; padding-bottom: 16px; }

@@ -691,7 +691,7 @@ async fn imprimir_codigos(
     etiquetadora: tauri::State<'_, Etiquetadora>,
     renglones: Vec<RenglonEtiqueta>,
 ) -> Result<EtiquetasImpresas, String> {
-    use nucleo::etiqueta::{etiqueta_vertical, leyenda_con_precio, repartir_en_etiquetas};
+    use nucleo::etiqueta::{leyenda_con_precio, repartir_en_etiquetas};
     let sesion = estado.lock().map_err(|e| e.to_string())?.sesion.clone().ok_or("No hay sesión abierta.")?;
     if renglones.is_empty() {
         return Err("No hay códigos para imprimir.".into());
@@ -737,7 +737,9 @@ async fn imprimir_codigos(
     let leyendas: Vec<(String, String)> = lista.iter().map(|(c, p, _)| (c.clone(), leyenda_con_precio(c, *p))).collect();
     let leyendas_ref: Vec<(&str, &str)> = leyendas.iter().map(|(c, l)| (c.as_str(), l.as_str())).collect();
     let repartidas = repartir_en_etiquetas(&piezas);
-    let mapas = repartidas.iter().map(|e| etiqueta_vertical(e, &leyendas_ref)).collect::<Result<Vec<_>, _>>()?;
+    // Con los márgenes guardados; la última (la que se corta) con los códigos más arriba.
+    let ajuste = ajuste_guardado(&carpeta_datos(&estado)?);
+    let mapas = nucleo::etiqueta::etiquetas_de_una_impresion(&repartidas, &leyendas_ref, ajuste.margenes, ajuste.subir_al_corte)?;
     // 4. Imprimir sin bloquear la vista.
     let (e, carpeta) = (etiquetadora.inner().clone(), carpeta_datos(&estado)?);
     let simulada = !e.es_real();
@@ -766,6 +768,156 @@ fn estado_etiquetadora(etiquetadora: tauri::State<'_, Etiquetadora>) -> etiqueta
 fn etiquetadora_real(etiquetadora: tauri::State<'_, Etiquetadora>, activar: bool) -> etiquetadora::EstadoEtiquetadora {
     etiquetadora.activar(activar);
     etiquetadora.estado()
+}
+
+// ---- MÁRGENES DE LAS ETIQUETAS -----------------------------------------------------------------
+// El rollo no siempre entra derecho y la impresión sale cargada a un lado: se corrige con los
+// márgenes de cada lado (Imprimir códigos → Márgenes). Además, la última etiqueta de cada impresión
+// (la que se corta del rollo) lleva los códigos un poco más arriba. Son de la etiquetadora, no de
+// cada cuenta: se guardan en `etiquetadora.json`, junto a la base.
+
+const MM_POR_PX: f64 = 1.0 / nucleo::etiqueta::PX_POR_MM as f64;
+
+fn mm_a_px(mm: f64) -> Result<usize, String> {
+    if !mm.is_finite() || mm < 0.0 {
+        return Err("Los márgenes van de 0 en adelante.".into());
+    }
+    Ok((mm * nucleo::etiqueta::PX_POR_MM as f64).round() as usize)
+}
+
+/// Los márgenes en milímetros, de la etiqueta como sale de la impresora (ver `etiqueta::Margenes`).
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct MargenesMm {
+    arriba: f64,
+    derecha: f64,
+    abajo: f64,
+    izquierda: f64,
+}
+
+/// Lo que se guarda (y lo que edita la vista).
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct AjusteEtiquetas {
+    margenes_mm: MargenesMm,
+    /// Cuánto suben los códigos en la última etiqueta (la que se corta).
+    subir_al_corte_mm: f64,
+}
+
+/// En píxeles y revisado: los márgenes y cuánto subir al corte.
+struct AjustePx {
+    margenes: nucleo::etiqueta::Margenes,
+    subir_al_corte: usize,
+}
+
+impl AjusteEtiquetas {
+    fn de(a: &AjustePx) -> Self {
+        let mm = |px: usize| px as f64 * MM_POR_PX;
+        let m = a.margenes;
+        Self { margenes_mm: MargenesMm { arriba: mm(m.arriba), derecha: mm(m.derecha), abajo: mm(m.abajo), izquierda: mm(m.izquierda) }, subir_al_corte_mm: mm(a.subir_al_corte) }
+    }
+    fn en_px(&self) -> Result<AjustePx, String> {
+        let m = &self.margenes_mm;
+        let margenes = nucleo::etiqueta::Margenes { arriba: mm_a_px(m.arriba)?, derecha: mm_a_px(m.derecha)?, abajo: mm_a_px(m.abajo)?, izquierda: mm_a_px(m.izquierda)? };
+        margenes.validar()?;
+        let subir_al_corte = mm_a_px(self.subir_al_corte_mm)?;
+        if subir_al_corte > nucleo::etiqueta::MARGEN_MAXIMO_PX {
+            return Err(format!("La última etiqueta puede subir {} mm como máximo.", nucleo::etiqueta::MARGEN_MAXIMO_PX as f64 * MM_POR_PX));
+        }
+        margenes.al_corte(subir_al_corte).validar().map_err(|e| format!("En la última etiqueta: {e}"))?;
+        Ok(AjustePx { margenes, subir_al_corte })
+    }
+}
+
+fn ajuste_de_la_tienda() -> AjustePx {
+    AjustePx { margenes: nucleo::etiqueta::MARGENES_TIENDA, subir_al_corte: nucleo::etiqueta::SUBIR_AL_CORTE_TIENDA }
+}
+
+fn ruta_etiquetadora(carpeta: &Path) -> PathBuf {
+    carpeta.join("etiquetadora.json")
+}
+
+/// El guardado; sin archivo (o si no sirve), el de la tienda.
+fn ajuste_guardado(carpeta: &Path) -> AjustePx {
+    std::fs::read_to_string(ruta_etiquetadora(carpeta))
+        .ok()
+        .and_then(|t| serde_json::from_str::<AjusteEtiquetas>(&t).ok())
+        .and_then(|a| a.en_px().ok())
+        .unwrap_or_else(ajuste_de_la_tienda)
+}
+
+#[derive(Serialize)]
+struct EditorMargenes {
+    ajuste: AjusteEtiquetas,
+    /// El de la tienda (para "Volver a los de siempre").
+    inicial: AjusteEtiquetas,
+    maximo_mm: f64,
+}
+
+#[tauri::command]
+fn margenes_etiqueta(estado: tauri::State<'_, Compartido>) -> Result<EditorMargenes, String> {
+    Ok(EditorMargenes {
+        ajuste: AjusteEtiquetas::de(&ajuste_guardado(&carpeta_datos(&estado)?)),
+        inicial: AjusteEtiquetas::de(&ajuste_de_la_tienda()),
+        maximo_mm: nucleo::etiqueta::MARGEN_MAXIMO_PX as f64 * MM_POR_PX,
+    })
+}
+
+#[tauri::command]
+fn guardar_margenes_etiqueta(estado: tauri::State<'_, Compartido>, ajuste: AjusteEtiquetas) -> Result<AjusteEtiquetas, String> {
+    let guardado = AjusteEtiquetas::de(&ajuste.en_px()?);
+    let ruta = ruta_etiquetadora(&carpeta_datos(&estado)?);
+    // Escritura atómica: primero a un temporal y luego se renombra.
+    let temporal = ruta.with_extension("json.tmp");
+    let texto = serde_json::to_vec_pretty(&guardado).map_err(|e| e.to_string())?;
+    std::fs::write(&temporal, texto).map_err(|e| format!("No se pudieron guardar los márgenes: {e}"))?;
+    std::fs::rename(&temporal, &ruta).map_err(|e| format!("No se pudieron guardar los márgenes: {e}"))?;
+    Ok(guardado)
+}
+
+/// La etiqueta de muestra (4 piezas de un código de 6, el más largo que se registra); `al_corte`:
+/// como la última de una impresión.
+fn etiqueta_de_muestra(ajuste: &AjusteEtiquetas, al_corte: bool) -> Result<nucleo::etiqueta::Mapa, String> {
+    use nucleo::etiqueta::{ACOMODO, Acomodo, PIEZAS_POR_ETIQUETA, etiqueta_vertical_de, leyenda_con_precio};
+    let a = ajuste.en_px()?;
+    let margenes = if al_corte { a.margenes.al_corte(a.subir_al_corte) } else { a.margenes };
+    let leyenda = leyenda_con_precio("PRUEBA", 200.0);
+    etiqueta_vertical_de(&[Some("PRUEBA"); PIEZAS_POR_ETIQUETA], &[("PRUEBA", leyenda.as_str())], Acomodo { margenes, ..ACOMODO })
+}
+
+/// La vista previa: los puntos negros de la etiqueta tal como sale, renglón por renglón (8 por byte).
+#[derive(Serialize)]
+struct MuestraEtiqueta {
+    ancho: usize,
+    alto: usize,
+    puntos: Vec<u8>,
+}
+
+#[tauri::command]
+fn muestra_etiqueta(ajuste: AjusteEtiquetas, al_corte: bool) -> Result<MuestraEtiqueta, String> {
+    let m = etiqueta_de_muestra(&ajuste, al_corte)?;
+    let por_renglon = m.ancho.div_ceil(8);
+    let mut puntos = vec![0u8; por_renglon * m.alto];
+    for y in 0..m.alto {
+        for x in 0..m.ancho {
+            if m.en(x, y) {
+                puntos[y * por_renglon + x / 8] |= 0x80 >> (x % 8);
+            }
+        }
+    }
+    Ok(MuestraEtiqueta { ancho: m.ancho, alto: m.alto, puntos })
+}
+
+/// Etiquetas de prueba con este ajuste (aún sin guardar), para ver cómo salen en el rollo: una
+/// intermedia y la del corte, o solo la del corte.
+#[tauri::command]
+async fn imprimir_muestra_etiqueta(estado: tauri::State<'_, Compartido>, etiquetadora: tauri::State<'_, Etiquetadora>, ajuste: AjusteEtiquetas, con_intermedia: bool) -> Result<(), String> {
+    let mut mapas = Vec::new();
+    if con_intermedia {
+        mapas.push(etiqueta_de_muestra(&ajuste, false)?);
+    }
+    mapas.push(etiqueta_de_muestra(&ajuste, true)?);
+    etiquetadora.lista()?;
+    let (e, carpeta) = (etiquetadora.inner().clone(), carpeta_datos(&estado)?);
+    tauri::async_runtime::spawn_blocking(move || e.imprimir(&mapas, &carpeta)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1399,7 +1551,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real])
+    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real, margenes_etiqueta, guardar_margenes_etiqueta, muestra_etiqueta, imprimir_muestra_etiqueta])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

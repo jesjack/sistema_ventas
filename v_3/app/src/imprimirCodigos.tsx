@@ -11,6 +11,7 @@ import { formatearNombre } from './catalogo.tsx'
 import { NexSheets, cellKey, createSheet, createWorkbook, selectionRange, useNexSheets, useSheetsInteraction, type NexSheetsController, type Selection, type Sheet, type Workbook } from '@nexfluid/react/sheets'
 import { ALTO_FILA_HOJA, FORMATO_MONEDA, IDIOMA_HOJAS, anchosAjustados, medidorDeTexto } from './hojas.ts'
 import { useMarcoHoja } from './marcoHoja.ts'
+import { Icono } from './iconos.tsx'
 
 const ENCABEZADOS = ['Código', 'Producto', 'Precio', 'Piezas', 'Nuevo']
 const moneda = new Intl.NumberFormat(IDIOMA_HOJAS, FORMATO_MONEDA)
@@ -122,6 +123,226 @@ export const destinoEscaneo: { actual: ((codigo: string) => void) | null } = { a
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
+// ---- MÁRGENES: el rollo no siempre entra derecho y la impresión sale cargada a un lado ----------
+
+interface MargenesMm {
+  arriba: number
+  derecha: number
+  abajo: number
+  izquierda: number
+}
+interface AjusteEtiquetas {
+  margenes_mm: MargenesMm
+  subir_al_corte_mm: number
+}
+type Lado = keyof MargenesMm
+const OPUESTO: Record<Lado, Lado> = { arriba: 'abajo', abajo: 'arriba', izquierda: 'derecha', derecha: 'izquierda' }
+
+/** La etiqueta tal como sale (puntos negros por renglón, 8 por byte), con los márgenes marcados. */
+function VistaEtiqueta(props: { ajuste: AjusteEtiquetas; alCorte: boolean; titulo: string }) {
+  const lienzo = useRef<HTMLCanvasElement>(null)
+  const [error, setError] = useState<string | null>(null)
+  const { ajuste, alCorte } = props
+  useEffect(() => {
+    let vigente = true
+    const t = setTimeout(() => {
+      invoke<{ ancho: number; alto: number; puntos: number[] }>('muestra_etiqueta', { ajuste, alCorte }).then(
+        (m) => {
+          const c = lienzo.current
+          if (!vigente || !c) return
+          setError(null)
+          c.width = m.ancho
+          c.height = m.alto
+          const g = c.getContext('2d')
+          if (!g) return
+          const img = g.createImageData(m.ancho, m.alto)
+          const porRenglon = Math.ceil(m.ancho / 8)
+          for (let y = 0; y < m.alto; y++)
+            for (let x = 0; x < m.ancho; x++) {
+              const negro = (m.puntos[y * porRenglon + (x >> 3)] & (0x80 >> (x & 7))) !== 0
+              const i = (y * m.ancho + x) * 4
+              const v = negro ? 0 : 255
+              img.data[i] = img.data[i + 1] = img.data[i + 2] = v
+              img.data[i + 3] = 255
+            }
+          g.putImageData(img, 0, 0)
+          // El área que queda libre de márgenes (8 puntos por mm).
+          const mm = ajuste.margenes_mm
+          const subir = alCorte ? ajuste.subir_al_corte_mm : 0
+          const arriba = Math.max(mm.arriba - subir, 0) * 8
+          const abajo = (mm.abajo + subir) * 8
+          g.strokeStyle = 'rgba(220, 60, 60, 0.8)'
+          g.setLineDash([4, 3])
+          g.strokeRect(mm.izquierda * 8 + 0.5, arriba + 0.5, m.ancho - (mm.izquierda + mm.derecha) * 8 - 1, m.alto - arriba - abajo - 1)
+        },
+        (e) => vigente && setError(String(e)),
+      )
+    }, 120)
+    return () => {
+      vigente = false
+      clearTimeout(t)
+    }
+  }, [ajuste, alCorte])
+  return (
+    <figure className="caja__margenes-vista">
+      <canvas ref={lienzo} />
+      <figcaption className="caja__nota">{error ?? props.titulo}</figcaption>
+    </figure>
+  )
+}
+
+/** El editor de márgenes (se guarda en la carpeta de datos: vale para todas las cuentas). */
+function EditorMargenes(props: { cerrar: () => void; listo: (texto: string) => void }) {
+  const [ajuste, setAjuste] = useState<AjusteEtiquetas | null>(null)
+  const [guardado, setGuardado] = useState<AjusteEtiquetas | null>(null)
+  const [inicial, setInicial] = useState<AjusteEtiquetas | null>(null)
+  const [maximo, setMaximo] = useState(6)
+  const [error, setError] = useState<string | null>(null)
+  const [ocupado, setOcupado] = useState<'guardando' | 'imprimiendo' | null>(null)
+  // Con el candado, lo que sube un margen lo baja el del lado contrario: la impresión solo se corre,
+  // sin cambiar de tamaño.
+  const [candado, setCandado] = useState(true)
+  useEffect(() => {
+    invoke<{ ajuste: AjusteEtiquetas; inicial: AjusteEtiquetas; maximo_mm: number }>('margenes_etiqueta').then(
+      (r) => {
+        setAjuste(r.ajuste)
+        setGuardado(r.ajuste)
+        setInicial(r.inicial)
+        setMaximo(r.maximo_mm)
+      },
+      (e) => setError(String(e)),
+    )
+  }, [])
+  if (!ajuste) return <div className="caja__elegir">{error ?? 'Cargando márgenes…'}</div>
+  const cambiado = JSON.stringify(ajuste) !== JSON.stringify(guardado)
+  const acotar = (v: number) => Math.min(Math.max(Math.round(v * 8) / 8, 0), maximo)
+  const poner = (lado: Lado, texto: string) => {
+    const v = Number(texto.replace(',', '.'))
+    if (texto.trim() === '' || !Number.isFinite(v)) return
+    const m = ajuste.margenes_mm
+    if (!candado) {
+      setAjuste({ ...ajuste, margenes_mm: { ...m, [lado]: acotar(v) } })
+      return
+    }
+    // Lo que se mueve, sin sacar a ninguno de los dos de 0..máximo.
+    const otro = OPUESTO[lado]
+    const cambio = Math.min(Math.max(acotar(v) - m[lado], -m[lado], m[otro] - maximo), maximo - m[lado], m[otro])
+    setAjuste({ ...ajuste, margenes_mm: { ...m, [lado]: m[lado] + cambio, [otro]: m[otro] - cambio } })
+  }
+  const campo = (lado: Lado, rotulo: string, pista: string) => (
+    <div className={`caja__margenes-${lado}`}>
+      <NexInput
+        label={rotulo}
+        description={pista}
+        type="number"
+        density="compact"
+        min={0}
+        max={maximo}
+        step={0.5}
+        trailing="mm"
+        value={ajuste.margenes_mm[lado]}
+        onChange={(e) => poner(lado, e.target.value)}
+      />
+    </div>
+  )
+  const guardar = async () => {
+    setOcupado('guardando')
+    setError(null)
+    try {
+      const g = await invoke<AjusteEtiquetas>('guardar_margenes_etiqueta', { ajuste })
+      setAjuste(g)
+      setGuardado(g)
+      props.listo('Márgenes de las etiquetas guardados.')
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setOcupado(null)
+    }
+  }
+  const imprimirPrueba = async () => {
+    setOcupado('imprimiendo')
+    setError(null)
+    try {
+      await invoke('imprimir_muestra_etiqueta', { ajuste, conIntermedia: true })
+      props.listo('Se imprimieron 2 etiquetas de prueba (una intermedia y la del corte). Los márgenes aún no se guardan.')
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      setOcupado(null)
+    }
+  }
+  return (
+    <div className="caja__elegir caja__margenes">
+      <div className="caja__imprimir-estado">
+        <strong>Márgenes de las etiquetas</strong>
+        <NexButton appearance="ghost" density="compact" onClick={props.cerrar}>
+          Cerrar márgenes
+        </NexButton>
+      </div>
+      <span className="caja__nota">
+        La etiqueta como sale de la impresora. Si sale cargada hacia un lado, sube el margen de ese lado y baja el del lado contrario. Leyendo los códigos, izquierda y derecha son arriba y abajo.
+      </span>
+      <div className="caja__margenes-cruz">
+        {campo('arriba', 'Arriba', '')}
+        {campo('izquierda', 'Izquierda', 'Arriba de los códigos')}
+        <VistaEtiqueta ajuste={ajuste} alCorte={false} titulo="Las etiquetas intermedias" />
+        {campo('derecha', 'Derecha', 'Abajo de los códigos')}
+        {campo('abajo', 'Abajo', '')}
+      </div>
+      <div className="caja__margenes-candado">
+        <NexButton
+          appearance={candado ? 'filled' : 'outlined'}
+          density="compact"
+          aria-pressed={candado}
+          iconStart={<Icono nombre={candado ? 'candado_cerrado' : 'candado_abierto'} />}
+          onClick={() => setCandado(!candado)}
+        >
+          {candado ? 'Tamaño fijo' : 'Tamaño libre'}
+        </NexButton>
+        <span className="caja__nota">
+          {candado ? 'Lo que sube un margen lo baja el del lado contrario: la impresión solo se corre, del mismo tamaño.' : 'Cada margen se mueve solo: la impresión se agranda o se achica.'}
+        </span>
+      </div>
+      <div className="caja__margenes-corte">
+        <VistaEtiqueta ajuste={ajuste} alCorte titulo="La última de cada impresión (la que se corta)" />
+        <NexInput
+          label="Subir en la última etiqueta"
+          description="Para que el corte del rollo no se coma el código. Las anteriores no se cortan."
+          type="number"
+          density="compact"
+          min={0}
+          max={maximo}
+          step={0.5}
+          trailing="mm"
+          value={ajuste.subir_al_corte_mm}
+          onChange={(e) => {
+            const v = Number(e.target.value.replace(',', '.'))
+            if (e.target.value.trim() !== '' && Number.isFinite(v)) setAjuste({ ...ajuste, subir_al_corte_mm: acotar(v) })
+          }}
+        />
+      </div>
+      {error && (
+        <p className="caja__aviso caja__aviso--danger" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="caja__imprimir-estado">
+        <span className="caja__botones-lista">
+          <NexButton appearance="ghost" density="compact" disabled={!inicial} onClick={() => inicial && setAjuste(inicial)}>
+            Volver a los de siempre
+          </NexButton>
+          <NexButton appearance="outlined" density="compact" disabled={ocupado !== null} onClick={() => void imprimirPrueba()}>
+            {ocupado === 'imprimiendo' ? 'Imprimiendo…' : 'Imprimir 2 de prueba'}
+          </NexButton>
+        </span>
+        <NexButton appearance="filled" density="compact" disabled={ocupado !== null || !cambiado} onClick={() => void guardar()}>
+          {ocupado === 'guardando' ? 'Guardando…' : cambiado ? 'Guardar márgenes' : 'Guardados'}
+        </NexButton>
+      </div>
+    </div>
+  )
+}
+
 export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto: string) => void }) {
   const [renglones, setRenglones] = useState<Renglon[]>(borrador)
   const refRenglones = useRef(renglones)
@@ -216,6 +437,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
   const [imprimiendo, setImprimiendo] = useState(false)
   // HISTORIAL: las impresiones pasadas, para volver a llenar la lista.
   const [historial, setHistorial] = useState<LoteImpreso[] | null>(null)
+  const [margenes, setMargenes] = useState(false)
   const abrirHistorial = () => {
     if (historial) return setHistorial(null)
     invoke<LoteImpreso[]>('historial_impresiones').then(setHistorial, (e) => setError(String(e)))
@@ -557,11 +779,15 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           <NexButton appearance="ghost" density="compact" onClick={abrirHistorial}>
             {historial ? 'Cerrar historial' : 'Historial'}
           </NexButton>
+          <NexButton appearance="ghost" density="compact" onClick={() => setMargenes(!margenes)}>
+            {margenes ? 'Cerrar márgenes' : 'Márgenes'}
+          </NexButton>
           <NexButton appearance="outlined" density="compact" onClick={() => void agregar()}>
             Agregar a la lista
           </NexButton>
         </span>
       </div>
+      {margenes && <EditorMargenes cerrar={() => setMargenes(false)} listo={props.listo} />}
       {historial && (
         <div className="caja__elegir">
           <strong>Impresiones anteriores</strong>

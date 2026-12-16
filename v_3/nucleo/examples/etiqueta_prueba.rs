@@ -9,7 +9,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-use nucleo::etiqueta::{ALTO_PX, ANCHO_PX, Mapa, Niimbot, PIEZAS_POR_ETIQUETA, Transporte, etiqueta_vertical, leyenda_con_precio};
+use nucleo::etiqueta::{ALTO_PX, ANCHO_PX, MARGENES_TIENDA, Mapa, Niimbot, PIEZAS_POR_ETIQUETA, SUBIR_AL_CORTE_TIENDA, Transporte, etiqueta_vertical, etiquetas_de_una_impresion, leyenda_con_precio};
 
 struct Puerto(File, Instant);
 
@@ -77,9 +77,15 @@ fn main() -> Result<(), String> {
     if !n.responde()? {
         return Err("La etiquetadora no contesta.".into());
     }
-    for d in densidades {
+    // Como en la caja: la última (la que se corta) con los códigos más arriba.
+    let al_corte = match std::env::var("CAJA_IMAGEN") {
+        Ok(_) => mapa.clone(),
+        Err(_) => etiquetas_de_una_impresion(&[vec![Some(t); PIEZAS_POR_ETIQUETA]], &[(t, &leyenda_con_precio(t, 200.0))], MARGENES_TIENDA, SUBIR_AL_CORTE_TIENDA)?.remove(0),
+    };
+    let ultima = densidades.len() - 1;
+    for (i, d) in densidades.into_iter().enumerate() {
         let inicio = Instant::now();
-        n.imprimir(&mapa, d)?;
+        n.imprimir(if i == ultima { &al_corte } else { &mapa }, d)?;
         println!("== densidad {d}: {:.1} s en total", inicio.elapsed().as_secs_f64());
     }
     Ok(())

@@ -198,15 +198,22 @@ const TAMANO_TEXTO_PX: u32 = 18;
 const SEPARACION_TEXTO_PX: usize = 3;
 pub const ANCHO_PX: usize = 384;
 pub const ALTO_PX: usize = 224;
-const PX_POR_MM: usize = 8;
-/// Arriba, derecha, abajo, izquierda (de la etiqueta en horizontal), como la v2.
-pub const MARGENES: [usize; 4] = [3 * PX_POR_MM, 2 * PX_POR_MM, 0, 3 * PX_POR_MM];
+pub const PX_POR_MM: usize = 8;
 pub const PIEZAS_POR_ETIQUETA: usize = 4;
-/// El de la tienda, elegido con muestras impresas (2026-12-11): 4 piezas a 2 mm, y los códigos a 1 mm
-/// del borde de abajo.
-pub const ACOMODO: Acomodo = Acomodo { piezas: PIEZAS_POR_ETIQUETA, separacion: 2 * PX_POR_MM, subir: PX_POR_MM };
+/// Los de la v2 (`MARGENES` de la v2: arriba, derecha, abajo, izquierda).
+pub const MARGENES_V2: Margenes = Margenes { arriba: 3 * PX_POR_MM, derecha: 2 * PX_POR_MM, abajo: 0, izquierda: 3 * PX_POR_MM };
+/// Los de la tienda mientras no se cambien en la caja: los de la v2.
+pub const MARGENES_TIENDA: Margenes = MARGENES_V2;
+/// Cuánto se suben los códigos en la ÚLTIMA etiqueta de cada impresión, la que se corta del rollo:
+/// el corte de los rollos genéricos se come el borde de abajo (elegido con muestras impresas,
+/// 2026-12-11). Las anteriores no se cortan y no lo necesitan (2026-12-16).
+pub const SUBIR_AL_CORTE_TIENDA: usize = PX_POR_MM;
+/// Lo más que puede medir un margen: con todos al máximo todavía caben los códigos más largos.
+pub const MARGEN_MAXIMO_PX: usize = 6 * PX_POR_MM;
+/// El de la tienda: 4 piezas a 2 mm.
+pub const ACOMODO: Acomodo = Acomodo { piezas: PIEZAS_POR_ETIQUETA, separacion: 2 * PX_POR_MM, margenes: MARGENES_TIENDA };
 /// El de la v2: 3 piezas a 3 mm, pegadas al borde de abajo (para comparar con ella en las pruebas).
-pub const ACOMODO_V2: Acomodo = Acomodo { piezas: 3, separacion: 3 * PX_POR_MM, subir: 0 };
+pub const ACOMODO_V2: Acomodo = Acomodo { piezas: 3, separacion: 3 * PX_POR_MM, margenes: MARGENES_V2 };
 
 /// `round()` de Python: a la mitad, al par.
 fn redondear(x: f64) -> i64 {
@@ -285,6 +292,9 @@ pub fn dibujar_codigo(texto: &str, ancho: usize, alto: usize, leyenda: Option<&s
     let mut mapa = Mapa::blanco(ancho, alto);
     // Módulos de ancho entero (mínimo 2 px): las barras del mismo grosor salen idénticas.
     let n = modulos.len();
+    if ancho < n {
+        return Err(format!("El código {texto} no cabe con estos márgenes: reduce el de arriba o el de abajo."));
+    }
     let entero = ancho / n;
     let paso = if entero >= 2 { entero as f64 } else { ancho as f64 / n as f64 };
     let inicio = (ancho as f64 - paso * n as f64) / 2.0;
@@ -322,17 +332,45 @@ pub fn etiqueta_vertical(textos: &[Option<&str>], leyendas: &[(&str, &str)]) -> 
 pub struct Acomodo {
     pub piezas: usize,
     pub separacion: usize,
-    /// Cuánto se alejan los códigos del borde de abajo de la etiqueta (a la derecha, leyendo el
-    /// código), a costa del margen de arriba: el corte de los rollos genéricos se come ese borde.
-    pub subir: usize,
+    pub margenes: Margenes,
+}
+
+/// Lo que se deja en blanco en cada lado, en píxeles (8 por mm), de la etiqueta COMO SALE de la
+/// impresora: en horizontal, con las piezas de izquierda a derecha (leyendo los códigos, izquierda y
+/// derecha son arriba y abajo). El rollo no siempre entra derecho y la impresión sale cargada a un
+/// lado: se corrige en la caja (Imprimir códigos → Márgenes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Margenes {
+    pub arriba: usize,
+    pub derecha: usize,
+    pub abajo: usize,
+    pub izquierda: usize,
+}
+
+impl Margenes {
+    /// Los de la etiqueta que se corta: los códigos `subir` px más arriba (a costa del margen de
+    /// arriba; si no alcanza, se queda en 0).
+    pub fn al_corte(self, subir: usize) -> Margenes {
+        Margenes { abajo: self.abajo + subir, arriba: self.arriba.saturating_sub(subir), ..self }
+    }
+    pub fn validar(&self) -> Result<(), String> {
+        for (lado, px) in [("arriba", self.arriba), ("derecha", self.derecha), ("abajo", self.abajo), ("izquierda", self.izquierda)] {
+            if px > MARGEN_MAXIMO_PX {
+                return Err(format!("El margen de {lado} puede ser de {} mm como máximo.", MARGEN_MAXIMO_PX / PX_POR_MM));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// `etiqueta_vertical` con otro acomodo.
 pub fn etiqueta_vertical_de(textos: &[Option<&str>], leyendas: &[(&str, &str)], acomodo: Acomodo) -> Result<Mapa, String> {
-    let Acomodo { piezas, separacion, subir } = acomodo;
-    let [m_arriba, m_derecho, m_abajo, m_izquierdo] = MARGENES;
+    let Acomodo { piezas, separacion, margenes } = acomodo;
+    margenes.validar()?;
+    // Se dibuja en vertical (los códigos se leen derecho) y al final se gira a la izquierda: el
+    // margen izquierdo de la etiqueta es el de arriba aquí, el de abajo es el izquierdo, etc.
     let (ancho_d, alto_d) = (ALTO_PX, ANCHO_PX);
-    let (arriba_d, abajo_d, izquierda_d, derecha_d) = (m_izquierdo, m_derecho, m_abajo + subir, m_arriba.saturating_sub(subir));
+    let (arriba_d, abajo_d, izquierda_d, derecha_d) = (margenes.izquierda, margenes.derecha, margenes.abajo, margenes.arriba);
     let ancho_util = ancho_d - izquierda_d - derecha_d;
     let alto_util = alto_d - arriba_d - abajo_d;
     let alto_parte = (alto_util - separacion * (piezas - 1)) / piezas;
@@ -352,6 +390,20 @@ pub fn etiqueta_vertical_de(textos: &[Option<&str>], leyendas: &[(&str, &str)], 
         lienzo.pegar(pieza, izquierda_d, y);
     }
     Ok(lienzo.girada_izquierda())
+}
+
+/// Las etiquetas de una impresión, en orden: todas con `margenes`, y la última (la que se corta del
+/// rollo) con los códigos `subir_al_corte` px más arriba (`Margenes::al_corte`).
+pub fn etiquetas_de_una_impresion(etiquetas: &[Vec<Option<&str>>], leyendas: &[(&str, &str)], margenes: Margenes, subir_al_corte: usize) -> Result<Vec<Mapa>, String> {
+    let ultima = etiquetas.len().saturating_sub(1);
+    etiquetas
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let margenes = if i == ultima { margenes.al_corte(subir_al_corte) } else { margenes };
+            etiqueta_vertical_de(e, leyendas, Acomodo { margenes, ..ACOMODO })
+        })
+        .collect()
 }
 
 /// [("ABC", 2), ("XYZ", 4)] → etiquetas de 4 piezas en orden; la última con huecos (`None`).
@@ -754,7 +806,8 @@ mod pruebas {
 
     #[test]
     fn caben_4_piezas_completas_a_1_mm_del_borde() {
-        let m = etiqueta_vertical(&[Some("ABCDEF"); 4], &[("ABCDEF", "20000ABCDEF")]).unwrap();
+        let leyendas = [("ABCDEF", "20000ABCDEF")];
+        let m = etiqueta_vertical_de(&[Some("ABCDEF"); 4], &leyendas, Acomodo { margenes: MARGENES_TIENDA.al_corte(SUBIR_AL_CORTE_TIENDA), ..ACOMODO }).unwrap();
         let v2 = etiqueta_vertical_de(&[Some("ABCDEF"); 3], &[("ABCDEF", "20000ABCDEF")], ACOMODO_V2).unwrap();
         assert_eq!((m.ancho, m.alto), (ANCHO_PX, ALTO_PX));
         // En la primera pieza (a la izquierda, sin líneas punteadas): renglones con tinta.
@@ -765,6 +818,51 @@ mod pruebas {
         let (arriba, abajo) = tinta(&m);
         let (arriba_v2, abajo_v2) = tinta(&v2);
         assert_eq!((arriba_v2 - arriba, abajo_v2 - abajo), (PX_POR_MM, PX_POR_MM), "subido 1 mm, del mismo largo");
+    }
+
+    #[test]
+    fn los_margenes_mueven_la_tinta_hacia_donde_dicen() {
+        let leyendas = [("ABCDEF", "20000ABCDEF")];
+        let con = |m: Margenes| etiqueta_vertical_de(&[Some("ABCDEF"); 4], &leyendas, Acomodo { margenes: m, ..ACOMODO }).unwrap();
+        // Columnas y renglones con tinta (la etiqueta como sale: 384 x 224). Los renglones, solo en la
+        // primera pieza: las líneas punteadas de corte van de borde a borde.
+        let caja = |m: &Mapa| {
+            let xs: Vec<usize> = (0..m.ancho).filter(|&x| (0..m.alto).any(|y| m.en(x, y))).collect();
+            let ys: Vec<usize> = (0..m.alto).filter(|&y| (0..90).any(|x| m.en(x, y))).collect();
+            (xs[0], *xs.last().unwrap(), ys[0], *ys.last().unwrap())
+        };
+        assert_eq!(caja(&etiqueta_vertical(&[Some("ABCDEF"); 4], &leyendas).unwrap()), caja(&con(MARGENES_TIENDA)), "sin cambiar nada, la de siempre");
+        // Un rollo cargado a la derecha: 2 mm menos a la izquierda y 2 mm más a la derecha.
+        let (x0, x1, y0, y1) = caja(&con(MARGENES_TIENDA));
+        let corrida = Margenes { izquierda: PX_POR_MM, derecha: 4 * PX_POR_MM, ..MARGENES_TIENDA };
+        let (cx0, cx1, cy0, cy1) = caja(&con(corrida));
+        assert_eq!((cy0, cy1), (y0, y1), "arriba y abajo no se mueven");
+        assert!(cx0 < x0 && cx1 < x1, "toda la tinta se corre a la izquierda: {x0}-{x1} → {cx0}-{cx1}");
+        assert!(cx0 >= PX_POR_MM && cx1 < ANCHO_PX - 4 * PX_POR_MM, "y respeta los márgenes nuevos");
+        // Y arriba/abajo, igual.
+        let subida = Margenes { arriba: 0, abajo: 3 * PX_POR_MM, ..MARGENES_TIENDA };
+        let (_, _, sy0, sy1) = caja(&con(subida));
+        assert!(sy0 < y0 && sy1 < y1 && sy1 < ALTO_PX - 3 * PX_POR_MM);
+        // Todos al máximo: todavía cabe un código de 6; más del máximo, no.
+        let maximos = Margenes { arriba: MARGEN_MAXIMO_PX, derecha: MARGEN_MAXIMO_PX, abajo: MARGEN_MAXIMO_PX, izquierda: MARGEN_MAXIMO_PX };
+        etiqueta_vertical_de(&[Some("ABCDEF"); 4], &leyendas, Acomodo { margenes: maximos, ..ACOMODO }).unwrap();
+        assert!(Margenes { abajo: MARGEN_MAXIMO_PX + 1, ..MARGENES_TIENDA }.validar().is_err());
+    }
+
+    #[test]
+    fn solo_la_ultima_etiqueta_sube_para_el_corte() {
+        let leyendas = [("ABCDEF", "20000ABCDEF")];
+        let piezas = vec![Some("ABCDEF"); 4];
+        let normal = etiqueta_vertical_de(&piezas, &leyendas, ACOMODO).unwrap();
+        let al_corte = etiqueta_vertical_de(&piezas, &leyendas, Acomodo { margenes: MARGENES_TIENDA.al_corte(SUBIR_AL_CORTE_TIENDA), ..ACOMODO }).unwrap();
+        assert_ne!(normal.negro, al_corte.negro);
+        let tres = etiquetas_de_una_impresion(&[piezas.clone(), piezas.clone(), piezas.clone()], &leyendas, MARGENES_TIENDA, SUBIR_AL_CORTE_TIENDA).unwrap();
+        assert_eq!(tres.iter().map(|m| m.negro == normal.negro).collect::<Vec<_>>(), [true, true, false]);
+        assert_eq!(tres[2].negro, al_corte.negro);
+        let una = etiquetas_de_una_impresion(&[piezas.clone()], &leyendas, MARGENES_TIENDA, SUBIR_AL_CORTE_TIENDA).unwrap();
+        assert_eq!(una[0].negro, al_corte.negro, "si es una sola, es la que se corta");
+        assert_eq!(MARGENES_V2.al_corte(SUBIR_AL_CORTE_TIENDA), Margenes { arriba: 2 * PX_POR_MM, abajo: PX_POR_MM, ..MARGENES_V2 }, "la que se corta queda como hasta hoy");
+        assert_eq!(Margenes { arriba: 0, ..MARGENES_V2 }.al_corte(PX_POR_MM).arriba, 0);
     }
 
     #[test]

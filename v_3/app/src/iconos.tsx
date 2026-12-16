@@ -24,6 +24,9 @@ const TRAZOS: Record<string, string[]> = {
   ver_ventas: ['M8 6h12', 'M8 12h12', 'M8 18h12', 'M4 6v.01', 'M4 12v.01', 'M4 18v.01'],
   // Llave (códigos de caja)
   codigos_caja: ['M8 10.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7', 'M11.5 14H21', 'M18 14v3', 'M15 14v2'],
+  // Candado cerrado / abierto (márgenes de las etiquetas: mantener el tamaño)
+  candado_cerrado: ['M5 11h14v9.5H5z', 'M8 11V7.5a4 4 0 0 1 8 0V11', 'M12 15v2'],
+  candado_abierto: ['M5 11h14v9.5H5z', 'M8 11V7.5a4 4 0 0 1 7.7-1.5', 'M12 15v2'],
   // Carrito
   carrito: ['M3 4h2.5l2.2 11h10.6l2-7.5H6.4', 'M9 19.5v.01', 'M17 19.5v.01'],
 }
