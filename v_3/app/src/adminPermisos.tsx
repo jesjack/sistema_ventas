@@ -23,6 +23,11 @@ const PERMISOS = [
   { clave: 'abrir_caja_sin_limite', texto: 'Encargada', nota: '("abrir caja sin límite") abre el cajón cuando quiera, administra los códigos de caja y ve las ventas de otros días.' },
   { clave: 'empleada', texto: 'Empleada', nota: 'abre el cajón sin código para contar el dinero: una vez por cada corte sin verificar, y al empezar el día antes de vender; si no, con código.' },
   { clave: 'desarrollador', texto: 'Desarrollador', nota: 'administra botones, permisos y configuración, y ve las ventas de otros días.' },
+  {
+    clave: 'editar_codigos',
+    texto: 'Editar códigos',
+    nota: 'cambia el nombre y el precio de un producto registrado con código de barras (VER CÓDIGOS y el menú del carrito). Solo a mano: no va en DEFAULT ni lo da ser desarrollador.',
+  },
 ]
 
 export function PanelPermisos(props: { alCambiar: () => void }) {
@@ -112,7 +117,7 @@ export function PanelPermisos(props: { alCambiar: () => void }) {
       <span className="caja__nota">Clic en una casilla (o Espacio) la cambia. Sin ningún permiso, abrir el cajón pide código.</span>
       <span className="caja__nota">
         <strong>DEFAULT</strong> es la plantilla: los permisos que recibe un usuario nuevo de la PC la primera vez que abre la caja
-        (nunca "Desarrollador").
+        (nunca "Desarrollador" ni "Editar códigos").
       </span>
       {PERMISOS.map((p) => (
         <span key={p.clave} className="caja__nota">

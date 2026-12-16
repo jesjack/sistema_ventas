@@ -1,5 +1,5 @@
-// Prueba de NexSheets (P2): el carrito como hoja de SOLO LECTURA (como la tabla de la hoja de Calc
-// en la v2) y VENTAS REALIZADAS como tabla de datos, más una gráfica de ventas por hora.
+// Prueba de NexSheets (P2): el carrito como hoja en la que solo se edita la cantidad (la selección
+// por fila y el menú están en carritoHoja.tsx) y VENTAS REALIZADAS como tabla de datos, más una gráfica de ventas por hora.
 //
 // La hoja del carrito se regenera cada vez que cambia el carrito. Mide exactamente lo que hay
 // (sin filas ni columnas vacías: el proveedor usa extent={false}) y nombra sus columnas con

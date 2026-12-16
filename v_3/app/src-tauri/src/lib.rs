@@ -1011,7 +1011,8 @@ fn registrar_codigo(estado: tauri::State<'_, Compartido>, codigo: String, produc
     })
 }
 
-/// Edita un código registrado: su texto, su producto o su precio (como "Editar..." de la v2).
+/// Edita un código registrado: su texto, su producto o su precio (como "Editar..." de la v2). Exige
+/// el permiso "Editar códigos".
 #[tauri::command]
 fn actualizar_codigo(
     estado: tauri::State<'_, Compartido>,
@@ -1025,6 +1026,11 @@ fn actualizar_codigo(
     let precio = leer_precio(&precio)?;
     let codigo = codigo.trim().to_string();
     con_base(&estado, |b| {
+        // Solo con el permiso "Editar códigos", que se da a cada persona a mano (ni DEFAULT ni ser
+        // desarrollador lo incluyen).
+        if !b.tiene_permiso(sesion.usuario_id, nucleo::caja::Permiso::EditarCodigos).map_err(|e| e.to_string())? {
+            return Err("Necesitas el permiso «Editar códigos» para cambiar un código de barras. Pídeselo a un desarrollador.".into());
+        }
         let anterior = b.codigos("").map_err(|e| e.to_string())?.into_iter().find(|c| c.id == id).ok_or("Ese código ya no existe.")?;
         if codigo.is_empty() {
             return Err("Escriba el código.".into());

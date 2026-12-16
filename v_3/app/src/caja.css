@@ -823,3 +823,38 @@ body,
 .caja__dispositivo > .caja__nota { grid-column: 2; }
 .caja__dispositivo-punto { width: 7px; height: 7px; border-radius: 9999px; background: var(--nx-fg-subtle); align-self: center; }
 .caja__dispositivo[data-conectado] .caja__dispositivo-punto { background: var(--nx-success); }
+
+/* Menú de un producto del carrito (clic derecho): un NexMenu con su disparador invisible en el punto. */
+.caja__menu-carrito {
+  position: fixed;
+  z-index: 50;
+  width: 0;
+  height: 0;
+}
+.caja__menu-carrito .nx-menu {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+/* WebKitGTK 2.50 calcula `height: fit-content` de un grid posicionado como todo el alto disponible
+   (WebKit 260461/270334), y la hoja del navegador pone `height: fit-content` a todo [popover]: la
+   lista de NexMenu se estira hasta abajo. Ver docs/hallazgo_nexmenu_webkit.md. */
+.caja__menu-carrito .nx-menu__popup {
+  height: auto;
+}
+/* Con la fila completa elegida, sin el recuadro de celda activa: se lee como fila. El recuadro solo
+   aparece en la cantidad (la celda que se edita). */
+.caja__marco-hoja[data-seleccion='fila'] .nx-sheet__active {
+  visibility: hidden;
+}
+.caja__menu-carrito .caja__menu-carrito-disparador {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  min-width: 0;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}

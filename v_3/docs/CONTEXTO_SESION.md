@@ -567,3 +567,28 @@ los márgenes de la v2. Candado "Tamaño fijo" (empieza cerrado): lo que sube un
 opuesto, la impresión solo se corre. **Los de la tienda** (elegidos con etiquetas reales impresas,
 salieron centradas): arriba 3, derecha 5, abajo 0, izquierda 0, 1 al corte; copiados a
 `/var/lib/sistema-ventas/etiquetadora.json` (los lee la caja desde la 3.0.0-beta.5).
+
+**Carrito por filas, cantidad editable y menú del producto (2026-12-16, sin probar aún en la app real).**
+`src/carritoHoja.tsx` (`FilasDelCarrito`, hijo de `<NexSheets>`, usa `useNexSheets`; sin cambios a NexFluid):
+clic en cualquier celda elige la FILA; clic en la cantidad deja solo esa celda, la única editable
+(`canEdit`). Tab alterna fila ↔ cantidad (Mayús+Tab igual). Con la fila elegida: un número empieza a
+escribir la cantidad, Intro la edita, + / − suman o restan uno, Supr quita, Escape vuelve a Producto.
+Cantidad **0 quita** el producto; vacía o no entera no cambia nada (aviso). Deshacer de la hoja
+(Ctrl+Z) bloqueado: la hoja se rehace desde el carrito. Un escaneo cancela lo que se esté escribiendo
+en la hoja (el escáner teclea en el elemento con foco). Clic derecho, tecla Menú o Mayús+F10: menú
+(NexMenu con disparador invisible en el punto, `MenuCarrito`): cambiar cantidad, sumar/restar uno,
+**precio solo en esta venta** (no toca código ni catálogo; junta filas si quedan iguales), **editar
+nombre y precio del código** (solo filas que entraron escaneadas: `FilaCarrito.codigo`; actualiza las
+filas del carrito con ese código) y quitar. Probado con eventos sintéticos en WebKitGTK sin ventana
+(24 comprobaciones), no a mano.
+**Permiso nuevo `editar_codigos` ("Editar códigos")**: lo exige `actualizar_codigo` (antes cualquiera
+con VER CÓDIGOS podía editar; ahora el botón Editar sale deshabilitado sin él). Solo a mano
+(`Permiso::SOLO_A_MANO`): DEFAULT no lo puede llevar, un usuario nuevo no lo hereda y ser
+desarrollador NO lo incluye. **Nadie lo tiene todavía**: darlo en Desarrollador → Permisos
+(p. ej. jesjack, nancy) o `cargo run --bin permisos -- <base> <usuario> editar_codigos`.
+**Hallazgo NexFluid (documentado, sin enviar):** `docs/hallazgo_nexmenu_webkit.md` con evidencia en
+`docs/evidencia/nexmenu_webkit/`. WebKitGTK 2.50.4 calcula `height: fit-content` de un grid
+posicionado como todo el alto disponible (WebKit 260461/270334) y el popover lo trae del navegador:
+NexMenu (y NexCommandMenu, misma clase) se estira hasta el borde. Corrección propuesta: `height: auto`
+en `.nx-menu__popup[data-layer='top']`; precisa la causa del hallazgo #7. La caja lo corrige en
+`caja.css`. Pendiente: pasarlo a `HALLAZGOS-CAJA-V3.md` y comprobar en Chromium.

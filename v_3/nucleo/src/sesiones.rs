@@ -119,7 +119,8 @@ impl Base {
                     )?;
                 }
                 // Igual con los permisos (2026-12-03): un usuario nuevo de la PC recibe los de la
-                // plantilla (hoy "empleada"). Nunca "desarrollador", aunque alguien lo pusiera a mano.
+                // plantilla (hoy "empleada"). Nunca "desarrollador" ni "editar_codigos"
+                // (`Permiso::SOLO_A_MANO`), aunque alguien los pusiera a mano.
                 let con_permisos: bool = tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'permisos_usuario')",
                     [],
@@ -129,7 +130,7 @@ impl Base {
                     tx.execute(
                         "INSERT OR IGNORE INTO permisos_usuario (usuario_id, permiso)
                          SELECT ?1, p.permiso FROM permisos_usuario p
-                         WHERE p.permiso <> 'desarrollador'
+                         WHERE p.permiso NOT IN ('desarrollador', 'editar_codigos')
                            AND p.usuario_id = (SELECT id FROM usuarios_sistema WHERE nombre_usuario = ?2 ORDER BY id LIMIT 1)",
                         params![nuevo, USUARIO_PLANTILLA],
                     )?;

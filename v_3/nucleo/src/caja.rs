@@ -33,16 +33,24 @@ pub enum Permiso {
     /// "Abrir caja" para contar el dinero: una vez por cada corte sin verificar (aunque ya se haya
     /// vendido después), y una vez al día o tras un corte antes de la siguiente venta.
     Empleada,
+    /// Cambiar un código de barras registrado: su texto, su producto (nombre) y su precio (VER
+    /// CÓDIGOS y el menú del carrito). Solo a mano: DEFAULT no lo puede llevar ni se hereda.
+    EditarCodigos,
 }
 
 impl Permiso {
-    pub const TODOS: [Permiso; 3] = [Permiso::Desarrollador, Permiso::AbrirCajaSinLimite, Permiso::Empleada];
+    pub const TODOS: [Permiso; 4] = [Permiso::Desarrollador, Permiso::AbrirCajaSinLimite, Permiso::Empleada, Permiso::EditarCodigos];
+
+    /// Permisos que solo se dan a una persona, a mano: ni la plantilla (DEFAULT) los lleva ni un
+    /// usuario nuevo los recibe.
+    pub const SOLO_A_MANO: [Permiso; 2] = [Permiso::Desarrollador, Permiso::EditarCodigos];
 
     pub fn clave(self) -> &'static str {
         match self {
             Permiso::Desarrollador => "desarrollador",
             Permiso::AbrirCajaSinLimite => "abrir_caja_sin_limite",
             Permiso::Empleada => "empleada",
+            Permiso::EditarCodigos => "editar_codigos",
         }
     }
 
@@ -139,6 +147,8 @@ pub enum ErrorCaja {
     PropioDesarrollador,
     #[error("DEFAULT no puede llevar \"Desarrollador\": todo usuario nuevo de la PC administraría la caja.")]
     PlantillaDesarrollador,
+    #[error("DEFAULT no puede llevar \"Editar códigos\": ese permiso se da a cada persona, a mano.")]
+    PlantillaEditarCodigos,
     /// No queda ningún código disponible (nunca hubo, o todos se usaron o retiraron).
     #[error("No hay códigos de caja disponibles. Pide a quien tenga permiso para abrir la caja sin límite que la abra o agregue códigos.")]
     SinCodigo,
@@ -289,14 +299,14 @@ impl Base {
         if !dar && quien == usuario_id && permiso == Permiso::Desarrollador {
             return Err(ErrorCaja::PropioDesarrollador);
         }
-        if dar && permiso == Permiso::Desarrollador {
+        if dar && Permiso::SOLO_A_MANO.contains(&permiso) {
             let es_plantilla: bool = self.con.query_row(
                 "SELECT EXISTS(SELECT 1 FROM usuarios_sistema WHERE id = ?1 AND nombre_usuario = ?2)",
                 params![usuario_id, crate::sesiones::USUARIO_PLANTILLA],
                 |f| f.get(0),
             )?;
             if es_plantilla {
-                return Err(ErrorCaja::PlantillaDesarrollador);
+                return Err(if permiso == Permiso::Desarrollador { ErrorCaja::PlantillaDesarrollador } else { ErrorCaja::PlantillaEditarCodigos });
             }
         }
         if dar { self.otorgar_permiso(usuario_id, permiso)? } else { self.quitar_permiso(usuario_id, permiso)? }
@@ -577,8 +587,10 @@ mod pruebas {
         let plantilla: i64 = base.con.query_row("SELECT id FROM usuarios_sistema WHERE nombre_usuario = '__default__'", [], |f| f.get(0)).unwrap();
         base.cambiar_permiso(otro, plantilla, Permiso::Empleada, true).unwrap();
         assert!(matches!(base.cambiar_permiso(otro, plantilla, Permiso::Desarrollador, true), Err(ErrorCaja::PlantillaDesarrollador)));
-        // Aunque alguien lo pusiera a mano en la base, no se copia.
+        assert!(matches!(base.cambiar_permiso(otro, plantilla, Permiso::EditarCodigos, true), Err(ErrorCaja::PlantillaEditarCodigos)));
+        // Aunque alguien los pusiera a mano en la base, no se copian.
         base.otorgar_permiso(plantilla, Permiso::Desarrollador).unwrap();
+        base.otorgar_permiso(plantilla, Permiso::EditarCodigos).unwrap();
         let datos = |n: &str| crate::sesiones::DatosUsuario { nombre_usuario: n.into(), ..crate::sesiones::DatosUsuario::del_sistema() };
         let (nueva, es_nueva) = base.asegurar_usuario(&datos("nueva")).unwrap();
         assert!(es_nueva);

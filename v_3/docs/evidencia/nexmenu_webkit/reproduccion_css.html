@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;font:12px sans-serif">
+<style>
+  .p { position: fixed; inset: auto; margin: 0; border: 2px solid #c55; top: 70px; padding: 6px; gap: 4px; background: #fdd; width: 150px; box-sizing: border-box; }
+  .p > div { height: 30px; background: #9cf; }
+  .t { position: fixed; top: 4px; width: 160px; font-weight: bold; }
+</style>
+<div class="t" style="left:10px">1. grid, fixed<br>height: fit-content<br>(sin popover)</div>
+<div class="p" style="left:10px;display:grid;height:fit-content"><div></div><div></div><div></div></div>
+<div class="t" style="left:190px">2. grid, popover abierto<br>(fit-content del navegador)</div>
+<div class="p" style="left:190px;display:grid" popover="manual" id="b"><div></div><div></div><div></div></div>
+<div class="t" style="left:370px">3. grid, popover abierto<br>+ height: auto</div>
+<div class="p" style="left:370px;display:grid;height:auto" popover="manual" id="c"><div></div><div></div><div></div></div>
+<div class="t" style="left:550px">4. flex, fixed<br>height: fit-content</div>
+<div class="p" style="left:550px;display:flex;flex-direction:column;height:fit-content"><div></div><div></div><div></div></div>
+<div class="t" style="left:730px">5. grid, absolute<br>height: fit-content</div>
+<div class="p" style="left:730px;position:absolute;display:grid;height:fit-content"><div></div><div></div><div></div></div>
+</body></html>

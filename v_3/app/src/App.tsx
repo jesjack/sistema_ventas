@@ -2,19 +2,20 @@ import { useCallback, useEffect, type CSSProperties, useMemo, useRef, useState, 
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { NexBadge, NexButton, NexCheckbox, NexCombobox, NexDatePicker, NexInput, NexMorph, NexProvider, NexSegmented, NexSelect, NexToaster, dismissNexToast, nexToast, toIsoDate, NEX_CURSORS } from '@nexfluid/react'
-import { NexSheets, type Workbook } from '@nexfluid/react/sheets'
-import { ALTO_FILA_HOJA, CARRIL_HOJA, FORMATOS_CARRITO, FORMATOS_VENTAS, IDIOMA_HOJAS, altoHojaCarrito, filasVentasQueCaben, altoHojaVentas, anchosCarrito, anchosVentas, libroDeCarrito, libroDeVentas, medidorDeTexto, type LineaVenta } from './hojas.ts'
+import { NexBadge, NexButton, type NexMenuItem, NexCheckbox, NexCombobox, NexDatePicker, NexInput, NexMorph, NexProvider, NexSegmented, NexSelect, NexToaster, dismissNexToast, nexToast, toIsoDate, NEX_CURSORS } from '@nexfluid/react'
+import { NexSheets, cellKey, type Workbook } from '@nexfluid/react/sheets'
+import { ALTO_FILA_HOJA, CARRIL_HOJA, FORMATOS_CARRITO, ID_HOJA_CARRITO, FORMATOS_VENTAS, IDIOMA_HOJAS, altoHojaCarrito, filasVentasQueCaben, altoHojaVentas, anchosCarrito, anchosVentas, libroDeCarrito, libroDeVentas, medidorDeTexto, type LineaVenta } from './hojas.ts'
 import { useAltoDisponible, useMarcoHoja } from './marcoHoja.ts'
 import { Icono } from './iconos.tsx'
-import { PanelCodigos, PanelRegistro } from './codigos.tsx'
+import { EditarCodigo, PanelCodigos, PanelRegistro, type CodigoBarras } from './codigos.tsx'
+import { COLUMNA_CANTIDAD, FilasDelCarrito, MenuCarrito, type ControlCarrito } from './carritoHoja.tsx'
 import { PanelCatalogo } from './catalogo.tsx'
 import { PanelBotones } from './adminBotones.tsx'
 import { PanelPermisos } from './adminPermisos.tsx'
 import { PanelCamaras } from './camaras.tsx'
 import { PanelImprimirCodigos, destinoEscaneo } from './imprimirCodigos.tsx'
 import type { NexCorner, NexMotion, NexRadius } from '@nexfluid/react'
-import { agregarAlCarrito, dinero, leerNumero, totalDelCarrito, type FilaCarrito } from './carrito.ts'
+import { agregarAlCarrito, cambiarCantidad, cambiarFilas, dinero, leerCantidad, leerNumero, totalDelCarrito, type FilaCarrito } from './carrito.ts'
 import { DetectorEscaner, type Escaneo } from './escaner.ts'
 import { iniciarDepuracionGota } from './depurarGota.ts'
 import { medirConsulta, medirTecla, Serie, type Resumen } from './medicion.ts'
@@ -225,6 +226,12 @@ export default function App() {
   const [cantidad, setCantidad] = useState('1')
   const [sugerencias, setSugerencias] = useState<Producto[]>([])
   const [carrito, setCarrito] = useState<FilaCarrito[]>([])
+  // Menú de un producto del carrito (clic derecho), y sus modales: precio solo en esta venta y
+  // editar el código de barras con el que entró (permiso "Editar códigos").
+  const controlCarrito = useRef<ControlCarrito | null>(null)
+  const [menuCarrito, setMenuCarrito] = useState<{ fila: number; x: number; y: number } | null>(null)
+  const [precioFila, setPrecioFila] = useState<{ fila: number; texto: string; error: string | null } | null>(null)
+  const [editandoCodigo, setEditandoCodigo] = useState<CodigoBarras | null>(null)
   // Botones configurables de la columna derecha (P1) y el panel de desarrollador.
   const [botones, setBotones] = useState<Boton[]>([])
   const [vista, setVista] = useState<Vista>('carrito')
@@ -235,7 +242,7 @@ export default function App() {
   const [verImprimir, setVerImprimir] = useState(false)
   // Pago exacto: se pide una segunda confirmación (Intro otra vez).
   const [confirmarExacto, setConfirmarExacto] = useState<null | ModoCobro>(null)
-  // Solo lectura (como la tabla de la hoja de Calc en la v2): se deriva del carrito. Los anchos se
+  // Se deriva del carrito; solo la cantidad se edita (ver `carritoHoja.tsx`). Los anchos se
   // ajustan al contenido y al ancho disponible (Producto ocupa lo que sobra: sin hueco a la derecha).
   const refHoja = useRef<HTMLDivElement>(null)
   const marcoHoja = useMarcoHoja(refHoja, [vista])
@@ -477,6 +484,102 @@ export default function App() {
     return true
   }
 
+  // ---- Carrito: cantidad, menú del producto ----------------------------------------------------
+  const editaCodigos = estadoCaja?.permisos.includes('editar_codigos') ?? false
+  const quitarFilas = (filas: number[]) => {
+    const nombres = filas.map((i) => carrito[i]?.producto).filter(Boolean)
+    const siguiente = carrito.filter((_, i) => !filas.includes(i))
+    setCarrito(siguiente)
+    if (nombres.length) setAviso({ tono: 'neutral', texto: nombres.length === 1 ? `Se quitó ${nombres[0]} del carrito.` : `Se quitaron ${nombres.length} productos del carrito.` })
+    if (siguiente.length === 0) enfocarProducto()
+    else requestAnimationFrame(() => controlCarrito.current?.seleccionarFila(Math.min(filas[0] ?? 0, siguiente.length - 1)))
+  }
+  const fijarCantidad = (fila: number, cantidad: number) => {
+    if (cantidad <= 0) return quitarFilas([fila])
+    setCarrito((c) => cambiarCantidad(c, fila, cantidad))
+  }
+  // Lo escrito en la columna de cantidad (la única editable de la hoja).
+  const alCambiarHojaCarrito = (libro: Workbook) => {
+    const celdas = libro.sheets.find((h) => h.id === ID_HOJA_CARRITO)?.cells ?? {}
+    const fila = carrito.findIndex((f, i) => (celdas[cellKey(i, COLUMNA_CANTIDAD)]?.input ?? '') !== String(f.cantidad))
+    if (fila === -1) return
+    const escrito = celdas[cellKey(fila, COLUMNA_CANTIDAD)]?.input ?? ''
+    if (escrito.trim() === '') return // vacía: se queda como estaba
+    const cantidad = leerCantidad(escrito)
+    if (Number.isNaN(cantidad)) {
+      setAviso({ tono: 'warning', texto: 'La cantidad debe ser un número entero (0 quita el producto).' })
+      return
+    }
+    fijarCantidad(fila, cantidad)
+  }
+  const abrirEditarCodigo = async (codigo: string) => {
+    try {
+      const lista = await invoke<{ codigos: CodigoBarras[] }>('codigos_barras', { filtro: codigo })
+      const registro = lista.codigos.find((c) => c.codigo === codigo) ?? lista.codigos.find((c) => c.codigo.toLowerCase() === codigo.toLowerCase())
+      if (!registro) {
+        setAviso({ tono: 'warning', texto: `El código ${codigo} ya no está registrado.` })
+        return
+      }
+      setEditandoCodigo(registro)
+    } catch (e) {
+      setAviso({ tono: 'danger', texto: `No se pudo leer el código: ${e}` })
+    }
+  }
+  const guardarPrecioFila = () => {
+    if (!precioFila) return
+    const valor = leerNumero(precioFila.texto)
+    // Como al agregar: cualquier número distinto de cero.
+    if (!Number.isFinite(valor) || valor === 0) {
+      setPrecioFila({ ...precioFila, error: 'Escribe un precio (distinto de cero).' })
+      return
+    }
+    const fila = precioFila.fila
+    setCarrito((c) => cambiarFilas(c, (f, i) => (i === fila ? { producto: f.producto, precio: valor } : null)))
+    setPrecioFila(null)
+    requestAnimationFrame(() => controlCarrito.current?.seleccionarFila(Math.min(fila, carrito.length - 1)))
+  }
+  const filaMenu = menuCarrito ? carrito[menuCarrito.fila] : undefined
+  const itemsMenuCarrito: NexMenuItem[] =
+    menuCarrito && filaMenu
+      ? [
+          { id: 'cantidad', label: 'Cambiar cantidad', hint: 'Tab', description: '0 lo quita del carrito.', onSelect: () => controlCarrito.current?.editarCantidad(menuCarrito.fila) },
+          { id: 'sumar', label: 'Sumar uno', hint: '+', onSelect: () => fijarCantidad(menuCarrito.fila, filaMenu.cantidad + 1) },
+          {
+            id: 'restar',
+            label: filaMenu.cantidad > 1 ? 'Restar uno' : 'Restar uno (lo quita)',
+            hint: '−',
+            onSelect: () => fijarCantidad(menuCarrito.fila, filaMenu.cantidad - 1),
+          },
+          {
+            id: 'precio',
+            label: 'Cambiar precio en esta venta',
+            description: 'Solo en este carrito: no cambia el código ni el catálogo.',
+            onSelect: () => setPrecioFila({ fila: menuCarrito.fila, texto: filaMenu.precio.toFixed(2), error: null }),
+          },
+          ...(filaMenu.codigo
+            ? [
+                {
+                  id: 'codigo',
+                  label: 'Editar nombre y precio del código',
+                  description: editaCodigos
+                    ? `Código ${filaMenu.codigo}: queda guardado para las siguientes ventas.`
+                    : 'Necesitas el permiso «Editar códigos».',
+                  disabled: !editaCodigos,
+                  onSelect: () => void abrirEditarCodigo(filaMenu.codigo!),
+                },
+              ]
+            : []),
+          { id: 'quitar', label: 'Quitar del carrito', hint: 'Supr', tone: 'danger' as const, onSelect: () => quitarFilas([menuCarrito.fila]) },
+        ]
+      : []
+  const cerrarMenuCarrito = () => {
+    setMenuCarrito(null)
+    // Sin acción (Escape, clic fuera): el foco vuelve a la hoja si no se fue a otro lado.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body || !document.activeElement?.isConnected) controlCarrito.current?.enfocar()
+    })
+  }
+
   const intentarAgregar = () => {
     const nombre = producto.trim()
     const valorPrecio = leerNumero(precio)
@@ -550,7 +653,9 @@ export default function App() {
       destinoEscaneo.actual(escaneo.codigo)
       return
     }
-    // El escáner tecleó el código en el campo enfocado: se quita de ahí.
+    // El escáner tecleó el código en el campo enfocado: se quita de ahí (en la hoja del carrito,
+    // pudo empezar a escribir una cantidad: se descarta).
+    controlCarrito.current?.cancelarEdicion()
     const quitar = (v: string) => (v.endsWith(escaneo.codigo) ? v.slice(0, -escaneo.codigo.length) : v)
     setProducto(quitar)
     setPrecio(quitar)
@@ -561,7 +666,7 @@ export default function App() {
       )
       setEscaneos((lista) => [{ ...escaneo, encontrado: registro !== null }, ...lista].slice(0, 6))
       if (registro) {
-        setCarrito((c) => agregarAlCarrito(c, registro.producto, registro.precio, 1) ?? c)
+        setCarrito((c) => agregarAlCarrito(c, registro.producto, registro.precio, 1, escaneo.codigo) ?? c)
         setAviso({ tono: 'success', texto: `Escaneado: ${registro.producto} (${dinero(registro.precio)})` })
       } else {
         // Como la v2: se registra (producto y precio). Además, la v3 lo agrega al carrito.
@@ -1123,7 +1228,7 @@ export default function App() {
           <NexMorph.Source>{boton}</NexMorph.Source>
           <NexMorph.Target label="Códigos de barras" className="caja__modal" size="content" panelStyle={{ width: 'min(760px, calc(100vw - 32px))' }}>
             <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
-              <PanelCodigos cerrar={() => (setVerCodigosBarras(false), enfocarProducto())} />
+              <PanelCodigos puedeEditar={editaCodigos} cerrar={() => (setVerCodigosBarras(false), enfocarProducto())} />
             </NexProvider>
           </NexMorph.Target>
         </NexMorph>
@@ -1281,7 +1386,8 @@ export default function App() {
                   className="caja__hoja"
                   headerCursors={NEX_CURSORS.adwaita}
                   workbook={libroCarrito}
-                  readOnly
+                  onChange={alCambiarHojaCarrito}
+                  canEdit={(a) => a.column === COLUMNA_CANTIDAD && a.row < carrito.length}
                   extent={false}
                   height={altoHojaCarrito(carrito, marcoHoja.extraAlto)}
                   label="Carrito"
@@ -1292,6 +1398,21 @@ export default function App() {
                   statusBar={false}
                   toolbar={false}
                   formulaBar={false}
+                >
+                  <FilasDelCarrito
+                    filas={carrito.length}
+                    raiz={refHoja}
+                    control={controlCarrito}
+                    alMenu={(fila, punto) => setMenuCarrito({ fila, ...punto })}
+                    alSalir={enfocarProducto}
+                    alQuitar={quitarFilas}
+                    alSumar={(fila, cuanto) => carrito[fila] && fijarCantidad(fila, carrito[fila].cantidad + cuanto)}
+                  />
+                </NexSheets>
+                <MenuCarrito
+                  abierto={menuCarrito && filaMenu ? { x: menuCarrito.x, y: menuCarrito.y, titulo: filaMenu.producto } : null}
+                  items={itemsMenuCarrito}
+                  cerrar={cerrarMenuCarrito}
                 />
                 {/* Como en la v2: con el carrito vacío, la fila se ve como una sola celda con el aviso
                     (NexSheets no fusiona celdas: se cubre la fila). */}
@@ -1587,9 +1708,76 @@ export default function App() {
                     cancelar={() => (setRegistroCodigo(null), enfocarProducto())}
                     registrado={(c) => {
                       setRegistroCodigo(null)
-                      setCarrito((actual) => agregarAlCarrito(actual, c.producto, c.precio, 1) ?? actual)
+                      setCarrito((actual) => agregarAlCarrito(actual, c.producto, c.precio, 1, c.codigo) ?? actual)
                       setAviso({ tono: 'success', texto: `Código ${c.codigo} registrado: ${c.producto} (${dinero(c.precio)}). Se agregó al carrito.` })
                       enfocarProducto()
+                    }}
+                  />
+                </NexProvider>
+              </NexMorph.Target>
+            )}
+          </NexMorph>
+          {/* Menú del carrito: precio solo en esta venta. */}
+          <NexMorph open={precioFila !== null} onOpenChange={(abierto) => !abierto && (setPrecioFila(null), controlCarrito.current?.enfocar())}>
+            {precioFila !== null && carrito[precioFila.fila] && (
+              <NexMorph.Target label="Precio en esta venta" className="caja__modal" size="content" panelStyle={ESTILO_MODAL}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
+                  <div className="caja__cobro">
+                    <p className="caja__cobro-total">Precio en esta venta</p>
+                    <p className="caja__nota">
+                      <strong>{carrito[precioFila.fila]!.producto}</strong>: solo cambia en este carrito (no en el código de barras ni en
+                      el catálogo).
+                    </p>
+                    <NexInput
+                      label="Precio"
+                      inputMode="decimal"
+                      leading="$"
+                      autoComplete="off"
+                      autoFocus
+                      onFocus={(e) => e.currentTarget.select()}
+                      value={precioFila.texto}
+                      error={precioFila.error ?? undefined}
+                      onChange={(e) => setPrecioFila({ ...precioFila, texto: e.target.value, error: null })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          guardarPrecioFila()
+                        }
+                      }}
+                    />
+                    <div className="caja__cobro-acciones">
+                      <NexButton appearance="filled" onClick={guardarPrecioFila}>
+                        Cambiar (Intro)
+                      </NexButton>
+                      <NexButton appearance="ghost" onClick={() => (setPrecioFila(null), controlCarrito.current?.enfocar())}>
+                        Cancelar
+                      </NexButton>
+                    </div>
+                  </div>
+                </NexProvider>
+              </NexMorph.Target>
+            )}
+          </NexMorph>
+          {/* Menú del carrito: editar el código de barras (nombre y precio), con "Editar códigos". */}
+          <NexMorph open={editandoCodigo !== null} onOpenChange={(abierto) => !abierto && (setEditandoCodigo(null), controlCarrito.current?.enfocar())}>
+            {editandoCodigo !== null && (
+              <NexMorph.Target label="Editar código de barras" className="caja__modal" size="content" panelStyle={ESTILO_MODAL}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
+                  <EditarCodigo
+                    key={editandoCodigo.id}
+                    codigo={editandoCodigo}
+                    regresar="Cancelar"
+                    listo={(nuevo) => {
+                      const anterior = editandoCodigo
+                      setEditandoCodigo(null)
+                      if (nuevo) {
+                        // Las filas que entraron con ese código toman el nombre y el precio nuevos.
+                        setCarrito((c) =>
+                          cambiarFilas(c, (f) => (f.codigo === anterior.codigo ? { producto: nuevo.producto, precio: nuevo.precio, codigo: nuevo.codigo } : null)),
+                        )
+                        setAviso({ tono: 'success', texto: `Código ${nuevo.codigo} guardado: ${nuevo.producto} (${dinero(nuevo.precio)}).` })
+                      }
+                      controlCarrito.current?.enfocar()
                     }}
                   />
                 </NexProvider>

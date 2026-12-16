@@ -141,7 +141,7 @@ export function PanelRegistro(props: { codigo: string; registrado: (c: CodigoBar
 const fechaCorta = (texto: string | null) => (texto ? texto.slice(0, 16).replace('T', ' ') : '')
 
 /** VER CÓDIGOS: la lista con su buscador y la edición de uno. */
-export function PanelCodigos(props: { cerrar: () => void }) {
+export function PanelCodigos(props: { cerrar: () => void; puedeEditar: boolean }) {
   const [filtro, setFiltro] = useState('')
   const [lista, setLista] = useState<{ codigos: CodigoBarras[]; total: number }>({ codigos: [], total: 0 })
   const [editando, setEditando] = useState<CodigoBarras | null>(null)
@@ -207,7 +207,13 @@ export function PanelCodigos(props: { cerrar: () => void }) {
                 <td className="num">{dinero(c.precio)}</td>
                 <td className="caja__nota">{fechaCorta(c.creado_en)}</td>
                 <td className="num">
-                  <NexButton appearance="ghost" density="compact" onClick={() => setEditando(c)}>
+                  <NexButton
+                    appearance="ghost"
+                    density="compact"
+                    disabled={!props.puedeEditar}
+                    title={props.puedeEditar ? undefined : 'Necesitas el permiso «Editar códigos».'}
+                    onClick={() => setEditando(c)}
+                  >
                     Editar
                   </NexButton>
                 </td>
@@ -224,6 +230,7 @@ export function PanelCodigos(props: { cerrar: () => void }) {
         </table>
       </div>
       {aviso && <p className="caja__nota">{aviso}</p>}
+      {!props.puedeEditar && <p className="caja__nota">Para editar un código hace falta el permiso «Editar códigos».</p>}
       <div className="caja__cobro-acciones">
         <NexButton appearance="ghost" onClick={props.cerrar}>
           Cerrar
@@ -233,8 +240,11 @@ export function PanelCodigos(props: { cerrar: () => void }) {
   )
 }
 
-/** Editar un código: texto, producto o precio (como "Editar..." de la v2). */
-function EditarCodigo(props: { codigo: CodigoBarras; listo: (guardado: boolean) => void }) {
+/**
+ * Editar un código: texto, producto o precio (como "Editar..." de la v2). También desde el menú del
+ * carrito; `listo` recibe el registro ya guardado (o null si se regresó sin guardar).
+ */
+export function EditarCodigo(props: { codigo: CodigoBarras; listo: (guardado: CodigoBarras | null) => void; regresar?: string }) {
   const [codigo, setCodigo] = useState(props.codigo.codigo)
   const [producto, setProducto] = useState<{ nombre: string; id: number | null }>({
     nombre: props.codigo.producto,
@@ -249,7 +259,9 @@ function EditarCodigo(props: { codigo: CodigoBarras; listo: (guardado: boolean) 
   const guardar = async () => {
     try {
       await invoke('actualizar_codigo', { id: props.codigo.id, codigo, productoId: producto.id, producto: producto.nombre, precio })
-      props.listo(true)
+      // El registro como quedó (el producto pudo agregarse al catálogo con otro formato).
+      const lista = await invoke<{ codigos: CodigoBarras[] }>('codigos_barras', { filtro: codigo.trim() })
+      props.listo(lista.codigos.find((c) => c.id === props.codigo.id) ?? { ...props.codigo, codigo: codigo.trim(), producto: producto.nombre })
     } catch (e) {
       setError(String(e))
     }
@@ -285,8 +297,8 @@ function EditarCodigo(props: { codigo: CodigoBarras; listo: (guardado: boolean) 
         <NexButton appearance="filled" onClick={() => void guardar()}>
           Guardar (Intro)
         </NexButton>
-        <NexButton appearance="ghost" onClick={() => props.listo(false)}>
-          Regresar
+        <NexButton appearance="ghost" onClick={() => props.listo(null)}>
+          {props.regresar ?? 'Regresar'}
         </NexButton>
       </div>
     </div>
