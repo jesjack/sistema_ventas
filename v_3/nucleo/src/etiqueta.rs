@@ -535,8 +535,10 @@ impl<T: Transporte> Niimbot<T> {
         Ok(!self.recibir()?.is_empty())
     }
 
-    /// Imprime una etiqueta (`PrinterClientFixed.print_image`). `esperar_final`: solo en la última.
-    pub fn imprimir(&mut self, mapa: &Mapa, densidad: u8, esperar_final: bool) -> Result<(), String> {
+    /// Imprime una etiqueta (`PrinterClientFixed.print_image`) y espera a que termine antes de devolver.
+    /// Cada etiqueta debe cerrarse por completo; si se empieza la siguiente enseguida, la B1 se detiene
+    /// después de la primera y deja sin imprimir las restantes.
+    pub fn imprimir(&mut self, mapa: &Mapa, densidad: u8) -> Result<(), String> {
         self.enviar_y_vaciar(0x54, &[1], 50)?;
         self.preguntar(0x21, &[densidad], 16)?;
         self.preguntar(0x23, &[1], 16)?;
@@ -548,29 +550,26 @@ impl<T: Transporte> Niimbot<T> {
             self.transporte.escribir(&p)?;
         }
         self.preguntar(0xE3, &[1], 1)?;
-        if esperar_final {
-            // Hasta que termine (progreso 0 y 0), máximo 15 s; luego cerrar la impresión. EXACTAMENTE
-            // como la v2: `struct.unpack(">HBB", data)` solo acepta 4 bytes; si la respuesta trae más
-            // (la B1), el error se ignora y se sigue esperando. Aceptar 4 o más leía el progreso en 0
-            // al empezar y cerraba en seguida: la B1 se detenía a un tercio de la etiqueta.
-            let limite = std::time::Instant::now() + Duration::from_secs(15);
-            while std::time::Instant::now() < limite {
-                if let Ok(d) = self.preguntar(0xA3, &[1], 16) {
-                    if d.len() == 4 && d[2] == 0 && d[3] == 0 {
-                        break;
-                    }
+        // Hasta que termine (progreso 0 y 0), máximo 15 s; luego cerrar la impresión. EXACTAMENTE
+        // como la v2: `struct.unpack(">HBB", data)` solo acepta 4 bytes; si la respuesta trae más
+        // (la B1), el error se ignora y se sigue esperando. Aceptar 4 o más leía el progreso en 0
+        // al empezar y cerraba en seguida: la B1 se detenía a un tercio de la etiqueta.
+        let limite = std::time::Instant::now() + Duration::from_secs(15);
+        while std::time::Instant::now() < limite {
+            if let Ok(d) = self.preguntar(0xA3, &[1], 16) {
+                if d.len() == 4 && d[2] == 0 && d[3] == 0 {
+                    break;
                 }
-                self.transporte.esperar(Duration::from_millis(100));
             }
-            for _ in 0..100 {
-                if self.preguntar(0xF3, &[1], 1)?.first().is_some_and(|b| *b != 0) {
-                    return Ok(());
-                }
-                self.transporte.esperar(Duration::from_millis(100));
-            }
-            return Err("La etiquetadora no terminó la impresión.".into());
+            self.transporte.esperar(Duration::from_millis(100));
         }
-        Ok(())
+        for _ in 0..100 {
+            if self.preguntar(0xF3, &[1], 1)?.first().is_some_and(|b| *b != 0) {
+                return Ok(());
+            }
+            self.transporte.esperar(Duration::from_millis(100));
+        }
+        Err("La etiquetadora no terminó la impresión.".into())
     }
 }
 
@@ -647,9 +646,28 @@ mod pruebas {
         let c = casos();
         let v2 = mapa_de(&c["etiqueta"]);
         let mut n = Niimbot::nueva(Falsa { enviado: Vec::new(), respuestas: Vec::new() });
-        n.imprimir(&v2, 1, true).unwrap();
+        n.imprimir(&v2, 1).unwrap();
         let hex: String = n.transporte().enviado.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, c["paquetes"]["hex"].as_str().unwrap());
+    }
+
+    #[test]
+    fn varias_etiquetas_cierran_y_esperan_cada_impresion() {
+        let c = casos();
+        let mapa = mapa_de(&c["etiqueta"]);
+        let mut n = Niimbot::nueva(Falsa { enviado: Vec::new(), respuestas: Vec::new() });
+        n.imprimir(&mapa, 5).unwrap();
+        n.imprimir(&mapa, 5).unwrap();
+        let mut tipos = Vec::new();
+        let mut i = 0;
+        while i + 4 < n.transporte().enviado.len() {
+            let p = &n.transporte().enviado[i..];
+            if p[0] != 0x55 || p[1] != 0x55 { i += 1; continue; }
+            tipos.push(p[2]);
+            i += p[3] as usize + 7;
+        }
+        assert_eq!(tipos.iter().filter(|&&t| t == 0x54).count(), 2);
+        assert_eq!(tipos.iter().filter(|&&t| t == 0xF3).count(), 2);
     }
 
     #[test]

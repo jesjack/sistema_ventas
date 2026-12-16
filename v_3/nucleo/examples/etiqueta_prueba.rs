@@ -73,5 +73,5 @@ fn main() -> Result<(), String> {
     if !n.responde()? {
         return Err("La etiquetadora no contesta.".into());
     }
-    n.imprimir(&mapa, densidad, true)
+    n.imprimir(&mapa, densidad)
 }

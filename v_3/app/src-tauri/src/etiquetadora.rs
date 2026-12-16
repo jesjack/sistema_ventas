@@ -81,8 +81,8 @@ impl Etiquetadora {
             return Ok(());
         }
         let resultado = conectar(&carpeta.join("niimbot.log")).and_then(|mut cliente| {
-            for (i, m) in etiquetas.iter().enumerate() {
-                cliente.imprimir(m, DENSIDAD, i + 1 == etiquetas.len())?;
+            for m in etiquetas.iter() {
+                cliente.imprimir(m, DENSIDAD)?;
             }
             Ok(())
         });

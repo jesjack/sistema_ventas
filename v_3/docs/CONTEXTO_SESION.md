@@ -1,7 +1,7 @@
 # Contexto para continuar la V3 (Rust + Tauri + NexFluid)
 
 Documento de traspaso entre sesiones de trabajo (con o sin Claude). **Léelo antes de seguir.**
-Última actualización: 2026-11-26 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
+Última actualización: 2026-12-16 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
 
 ## 1. La decisión de fondo
 
@@ -543,3 +543,8 @@ parchado reportan la misma versión. Copias de ambos y cómo volver a ponerlos: 
 parchado): densidad 5 (la v2: 1, con manchas blancas) y 4 piezas por etiqueta a 2 mm (la v2: 3 a 3 mm), con
 los códigos a 1 mm del borde de abajo, porque el corte de los rollos genéricos se lo comía (2 mm fue
 demasiado). `ACOMODO` en `nucleo/src/etiqueta.rs`; `ACOMODO_V2` queda para comparar con la v2.
+
+**Varias etiquetas (2026-12-16).** La primera etiqueta podía imprimir y la siguiente quedaba sin salir
+porque el bucle empezaba otra página sin esperar a que terminara la anterior. Ahora
+`Niimbot::imprimir` espera el cierre de progreso y la confirmación `0xF3` de cada etiqueta; la
+etiquetadora solo recibe la siguiente página después de que termina la anterior.
