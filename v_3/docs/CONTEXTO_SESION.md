@@ -591,4 +591,4 @@ desarrollador NO lo incluye. **Nadie lo tiene todavía**: darlo en Desarrollador
 posicionado como todo el alto disponible (WebKit 260461/270334) y el popover lo trae del navegador:
 NexMenu (y NexCommandMenu, misma clase) se estira hasta el borde. Corrección propuesta: `height: auto`
 en `.nx-menu__popup[data-layer='top']`; precisa la causa del hallazgo #7. La caja lo corrige en
-`caja.css`. Pendiente: pasarlo a `HALLAZGOS-CAJA-V3.md` y comprobar en Chromium.
+`caja.css`. Comparado en Brave 157 y Edge 158: solo falla WebKit. Pendiente: pasarlo a `HALLAZGOS-CAJA-V3.md`.

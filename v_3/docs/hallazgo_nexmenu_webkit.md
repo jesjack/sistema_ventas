@@ -9,16 +9,19 @@ al reporte ni corregido en NexFluid.
   Linux). User agent: `AppleWebKit/605.1.15 … Version/60.5 Safari/605.1.15`.
 - **NexFluid:** `0.11.1-caja.29` (rama `jesjack/feat/caja-v3`, `19fefba`). El CSS de NexMenu es
   el mismo que en `main`.
-- **No probado en Chromium ni Firefox** en esta ocasión (en esta PC no hay ninguno instalado). Los
-  errores de WebKit citados abajo dicen que Chrome, Edge y Firefox ajustan el popover a su
-  contenido; falta comprobarlo con NexMenu antes de enviarlo.
+- **Comparado con Chromium:** Brave (HeadlessChrome 157) y Microsoft Edge 158 (flatpak), en modo
+  sin ventana, con las mismas páginas. **Solo falla WebKit.** Firefox no se probó (no está
+  instalado).
 
 ## Qué pasa
 
 Al abrir un `NexMenu` en WebKitGTK, la lista tiene sus opciones arriba y un hueco vacío hasta el
-borde inferior de la ventana (`nexmenu.png`: 3 opciones, la lista mide 502 px en vez de 120).
+borde inferior de la ventana (3 opciones, la lista mide 502 px en vez de 120).
 
-![NexMenu estirado](evidencia/nexmenu_webkit/nexmenu.png)
+| WebKitGTK 2.50.4 | Brave (Chromium 157) |
+|---|---|
+| ![NexMenu en WebKit](evidencia/nexmenu_webkit/nexmenu_webkit.png) | ![NexMenu en Brave](evidencia/nexmenu_webkit/nexmenu_brave.png) |
+| 502 px | 120 px (Edge 158: 120 px) |
 
 **Cómo reproducirlo:** una página con solo `<NexProvider><NexMenu label="Acciones" items={…3
 opciones…}>Acciones</NexMenu></NexProvider>`, abrir el menú en WebKitGTK.
@@ -38,15 +41,20 @@ opciones…}>Acciones</NexMenu></NexProvider>`, abrir el menú en WebKitGTK.
 Reproducción sin NexFluid (`evidencia/nexmenu_webkit/reproduccion_css.html`), contenido de 114 px,
 ventana de 600:
 
-| Caso | Alto medido |
-|---|---|
-| 1. grid, `position: fixed`, `height: fit-content`, sin popover | **600** |
-| 2. grid, popover abierto (el `fit-content` del navegador) | **600** |
-| 3. grid, popover abierto, `height: auto` | 114 |
-| 4. flex en columna, `position: fixed`, `height: fit-content` | 114 |
-| 5. grid, `position: absolute`, `height: fit-content` | **600** |
+| Caso | WebKitGTK 2.50.4 | Brave 157 | Edge 158 |
+|---|---|---|---|
+| 1. grid, `position: fixed`, `height: fit-content`, sin popover | **600** | 114 | 114 |
+| 2. grid, popover abierto (el `fit-content` del navegador) | **600** | 114 | 114 |
+| 3. grid, popover abierto, `height: auto` | 114 | 114 | 114 |
+| 4. flex en columna, `position: fixed`, `height: fit-content` | 114 | 114 | 114 |
+| 5. grid, `position: absolute`, `height: fit-content` | **600** | 114 | 114 |
 
-![CSS puro](evidencia/nexmenu_webkit/css_puro.png)
+| WebKitGTK 2.50.4 | Brave (Chromium 157) |
+|---|---|
+| ![CSS puro en WebKit](evidencia/nexmenu_webkit/css_puro_webkit.png) | ![CSS puro en Brave](evidencia/nexmenu_webkit/css_puro_brave.png) |
+
+Mediciones: en WebKitGTK con `WebKit2.WebView` sin ventana (Python `gi`, Xvfb); en Brave y Edge con
+`--headless=new --dump-dom` (la página escribe sus medidas en el DOM). Capturas de 900 × 600.
 
 Sobre NexMenu, en la capa superior (alto con 3 opciones; contenido 108 + 12 de relleno):
 
@@ -57,6 +65,9 @@ Sobre NexMenu, en la capa superior (alto con 3 opciones; contenido 108 + 12 de r
 | `display: block` | 120 |
 | `display: flex; flex-direction: column` | 120 |
 | `align-content: start` (sigue siendo grid) | 120 |
+
+En Brave y Edge, NexMenu mide 120 px sin ningún cambio, y 120 px con `height: auto`: la corrección
+no altera nada donde no hay error.
 
 `align-content: start` también lo "arregla" porque deja de repartir el alto sobrante entre las
 filas, pero el contenedor sigue estirado (la sombra y el fondo llegarían igual al borde en otro
