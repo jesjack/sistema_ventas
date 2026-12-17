@@ -640,6 +640,20 @@ empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja
 - **La hoja del carrito ya no se queda con Intro:** con una fila elegida (o el carrito vacío), Intro
   cobra o abre la caja como en Producto (`alIntro`). La cantidad se edita escribiendo un número, con
   + / −, desde el menú, o con Intro en la celda de cantidad (Tab o clic). Antes Intro en la fila la editaba.
+- **Ver ventas: ventas y aperturas en tablas separadas (2026-12-17, sin probar aún en la app real).**
+  Un `NexSegmented` en la cabecera: **Ventas realizadas · Aperturas de caja (N)**. La hoja de ventas ya
+  no lleva las filas "APERTURA DE CAJA" (se quitan en el comando `ventas_del_dia` de la app; el
+  `ventas_del_dia` del núcleo queda igual por la prueba contra la v2). Aperturas
+  (`src/aperturas.tsx`, tabla HTML porque NexSheets no lleva botones): hora, causa (de
+  `aperturas_caja.autorizacion`; si fue al cobrar, con el total de la venta; las importadas de la v2
+  solo tienen el evento y muestran su detalle con "(v2)") y quién (usuario de la sesión; las de la v2
+  casi nunca lo tienen: "Sin registro"). Día completo, no desde el último corte. Sin cambio de esquema:
+  `Base::aperturas_del_dia` (núcleo, con prueba) une `eventos_especiales` con `aperturas_caja`.
+  **Ver en cámaras** (solo quien ve grabaciones: dueños y desarrollo) abre Cámaras → Grabaciones en
+  ese día, reproduciendo desde 10 s antes (`ANTES_DE_LA_APERTURA_MS`; props `ir` de `PanelCamaras` y
+  `PanelGrabaciones`). Los "FALLO AL ABRIR CAJA" siguen en la hoja de ventas. **Las aperturas solo las
+  ven "sin límite" y "desarrollador"** (pedido del usuario): la empleada ve "Ventas de hoy" sin el
+  selector, y el comando `aperturas_del_dia` también lo exige.
 - **Arranque (2026-12-17):** el `.deb` instala `/etc/xdg/autostart/sistema-de-ventas.desktop`
   (`caja --al-iniciar-sesion`): la caja se abre sola al iniciar sesión cualquier usuario. Y al abrir
   se pone en pantalla completa (F11 sigue alternando). Ambos se apagan en Desarrollador → Arranque;

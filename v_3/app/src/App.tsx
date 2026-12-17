@@ -14,6 +14,7 @@ import { PanelCatalogo } from './catalogo.tsx'
 import { PanelBotones } from './adminBotones.tsx'
 import { PanelPermisos } from './adminPermisos.tsx'
 import { PanelCamaras } from './camaras.tsx'
+import { ANTES_DE_LA_APERTURA_MS, TablaAperturas, momentoDe, type Apertura } from './aperturas.tsx'
 import { PanelImprimirCodigos, destinoEscaneo } from './imprimirCodigos.tsx'
 import type { NexCorner, NexMotion, NexRadius } from '@nexfluid/react'
 import { agregarAlCarrito, cambiarCantidad, cambiarFilas, dinero, leerCantidad, leerNumero, totalDelCarrito, type FilaCarrito } from './carrito.ts'
@@ -293,6 +294,11 @@ export default function App() {
   const [fechas, setFechas] = useState<string[]>([])
   const [fecha, setFecha] = useState<string | null>(null)
   const [lineasVenta, setLineasVenta] = useState<LineaVenta[]>([])
+  // "Ver ventas" tiene dos tablas: las ventas y las aperturas del cajón (con causa y quién).
+  const [tablaVentas, setTablaVentas] = useState<'ventas' | 'aperturas'>('ventas')
+  const [aperturas, setAperturas] = useState<Apertura[]>([])
+  // Al pedir las cámaras desde una apertura: el momento (ms) donde empiezan las grabaciones.
+  const [irCamaras, setIrCamaras] = useState<number | null>(null)
   // Los avisos son notificaciones de NexFluid (NexToaster, abajo a la izquierda): las de éxito se van
   // solas, las advertencias duran más y los errores se quedan hasta cerrarlos.
   const setAviso = useCallback((a: Aviso | null) => {
@@ -371,12 +377,19 @@ export default function App() {
       (e) => setAviso({ tono: 'danger', texto: `No se pudieron leer las fechas de venta: ${e}` }),
     )
   }, [recargaVentas])
+  const veAperturas = estadoCaja?.ve_otros_dias ?? false
   useEffect(() => {
     if (!fecha) return
     invoke<LineaVenta[]>('ventas_del_dia', { fecha }).then(setLineasVenta, (e) =>
       setAviso({ tono: 'danger', texto: `No se pudieron leer las ventas: ${e}` }),
     )
-  }, [fecha, recargaVentas])
+    // Las aperturas, solo los administradores (la empleada no las ve; Rust también lo exige).
+    if (veAperturas)
+      invoke<Apertura[]>('aperturas_del_dia', { fecha }).then(setAperturas, (e) =>
+        setAviso({ tono: 'danger', texto: `No se pudieron leer las aperturas de caja: ${e}` }),
+      )
+    else setAperturas([])
+  }, [fecha, recargaVentas, veAperturas])
   // VENTAS REALIZADAS como hoja de solo lectura, igual que el carrito.
   const refVentas = useRef<HTMLDivElement>(null)
   const marcoVentas = useMarcoHoja(refVentas, [lineasVenta.length > 0, vista])
@@ -1422,7 +1435,10 @@ export default function App() {
             aria-label="Pantalla"
             density="compact"
             value={vista}
-            onValueChange={(v) => setVista(v as Vista)}
+            onValueChange={(v) => {
+              setIrCamaras(null)
+              setVista(v as Vista)
+            }}
             options={[
               { value: 'carrito', label: 'Carrito' },
               { value: 'ventas', label: 'Ver ventas' },
@@ -1576,7 +1592,16 @@ export default function App() {
           {vista === 'ventas' && (
             <section className="caja__ventas" aria-label="Ventas realizadas">
               <div className="caja__ventas-cabecera">
-                <h2>{estadoCaja?.ve_otros_dias ? 'Ventas realizadas' : 'Ventas de hoy'}</h2>
+                {veAperturas ? <NexSegmented
+                  aria-label="Tabla"
+                  density="compact"
+                  value={tablaVentas}
+                  onValueChange={(v) => setTablaVentas(v as typeof tablaVentas)}
+                  options={[
+                    { value: 'ventas', label: estadoCaja?.ve_otros_dias ? 'Ventas realizadas' : 'Ventas de hoy' },
+                    { value: 'aperturas', label: `Aperturas de caja (${aperturas.length})` },
+                  ]}
+                /> : <h2>Ventas de hoy</h2>}
                 {estadoCaja?.ve_otros_dias && (
                   <NexDatePicker
                     label="Día"
@@ -1590,7 +1615,20 @@ export default function App() {
                   />
                 )}
               </div>
-              <div ref={refVentas}>
+              {veAperturas && tablaVentas === 'aperturas' && (
+                <TablaAperturas
+                  aperturas={aperturas}
+                  verCamaras={
+                    veGrabaciones
+                      ? (a) => {
+                          setIrCamaras(momentoDe(a) - ANTES_DE_LA_APERTURA_MS)
+                          setVista('camaras')
+                        }
+                      : null
+                  }
+                />
+              )}
+              {(!veAperturas || tablaVentas === 'ventas') && <div ref={refVentas}>
                 {lineasVenta.length ? (
                   <NexSheets
                     className="caja__hoja caja__hoja--ventas"
@@ -1611,8 +1649,8 @@ export default function App() {
                 ) : (
                   <p className="caja__nota">No hay ventas ese día.</p>
                 )}
-              </div>
-              {lineasVenta.length > 0 && (() => {
+              </div>}
+              {(!veAperturas || tablaVentas === 'ventas') && lineasVenta.length > 0 && (() => {
                 // El total de la tabla (como el TOTAL de la hoja de la v2): con el cambio del corte, si
                 // el día empieza con él, es lo que debe haber en la caja.
                 // Separado: el efectivo (lo que debe haber en la caja) y lo pagado con tarjeta (Mercado Pago).
@@ -1640,7 +1678,7 @@ export default function App() {
 
           {vista === 'permisos' && esDesarrollador && <PanelPermisos alCambiar={leerEstadoCaja} />}
 
-          {vista === 'camaras' && estadoCaja && <PanelCamaras grabaciones={veGrabaciones} />}
+          {vista === 'camaras' && estadoCaja && <PanelCamaras key={irCamaras ?? 'normal'} grabaciones={veGrabaciones} ir={irCamaras} />}
 
           {vista === 'configuracion' && (
             <section className="caja__configuracion" aria-label="Configuración">

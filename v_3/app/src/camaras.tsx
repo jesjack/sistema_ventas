@@ -15,9 +15,11 @@ type Avance = { hecho: number; total: number; paso: string }
 const ORIGEN: Record<Origen, string> = { Dvr: 'DVR', Medido: 'Medido', Calculado: 'Calculado', Inferido: 'Inferido', Ninguno: '' }
 
 /** `grabaciones`: si el usuario puede ver grabaciones, exportar y la información del DVR (los
- * dueños); si no (las empleadas), solo el vivo. La caja lo comprueba también en cada comando. */
-export function PanelCamaras({ grabaciones }: { grabaciones: boolean }) {
-  const [parte, setParte] = useState<'vivo' | 'grabaciones' | 'info'>('vivo')
+ * dueños); si no (las empleadas), solo el vivo. La caja lo comprueba también en cada comando.
+ * `ir`: un momento (ms) para abrir directo en Grabaciones, reproduciendo desde ahí (desde una
+ * apertura de caja en "Ver ventas"). */
+export function PanelCamaras({ grabaciones, ir = null }: { grabaciones: boolean; ir?: number | null }) {
+  const [parte, setParte] = useState<'vivo' | 'grabaciones' | 'info'>(grabaciones && ir !== null ? 'grabaciones' : 'vivo')
   // Al salir de la vista se suelta el DVR: otra caja (otro usuario) ya puede usarlo.
   useEffect(() => () => void invoke('camaras_soltar'), [])
   return (
@@ -35,7 +37,7 @@ export function PanelCamaras({ grabaciones }: { grabaciones: boolean }) {
         />
       )}
       {(parte === 'vivo' || !grabaciones) && <PanelVivo />}
-      {grabaciones && parte === 'grabaciones' && <PanelGrabaciones />}
+      {grabaciones && parte === 'grabaciones' && <PanelGrabaciones ir={ir} />}
       {grabaciones && parte === 'info' && <InfoDvr />}
     </section>
   )

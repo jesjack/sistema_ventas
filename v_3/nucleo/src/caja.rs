@@ -96,6 +96,21 @@ impl Autorizacion {
     }
 }
 
+/// Una apertura del cajón en la tabla APERTURAS DE CAJA de "Ver ventas".
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AperturaDelDia {
+    pub fecha: String,
+    pub hora: String,
+    /// La clave de `Autorizacion` ("permiso", "venta"…). `None`: una apertura importada de la v2,
+    /// que solo dejó el evento; su `detalle` dice cómo fue.
+    pub causa: Option<String>,
+    pub detalle: Option<String>,
+    /// El nombre de usuario de quien la hizo, si se sabe.
+    pub usuario: Option<String>,
+    /// Si se abrió al cobrar: el total de esa venta.
+    pub total_venta: Option<f64>,
+}
+
 /// Cuántos códigos de caja quedan y el último uso (para el aviso y el botón CÓDIGOS DE CAJA).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EstadoCodigos {
@@ -397,6 +412,32 @@ impl Base {
         Ok(apertura_id)
     }
 
+    /// Las aperturas del cajón de un día completo, en orden. Sale de los eventos "APERTURA DE CAJA"
+    /// (así entran también las de la v2) con su fila de `aperturas_caja`, si la tiene.
+    pub fn aperturas_del_dia(&self, fecha: &str) -> Result<Vec<AperturaDelDia>, ErrorBase> {
+        let mut consulta = self.con.prepare(
+            "SELECT e.fecha, e.hora, a.autorizacion, e.detalle, u.nombre_usuario,
+                    (SELECT sum(i.subtotal) FROM venta_items i WHERE i.venta_id = a.venta_id)
+             FROM eventos_especiales e
+             LEFT JOIN aperturas_caja a ON a.evento_id = e.id
+             LEFT JOIN sesiones_sistema s ON s.id = COALESCE(a.sesion_id, e.sesion_id)
+             LEFT JOIN usuarios_sistema u ON u.id = s.usuario_id
+             WHERE e.fecha = ?1 AND e.evento = ?2
+             ORDER BY e.hora, e.id",
+        )?;
+        let filas = consulta.query_map(params![fecha, EVENTO_APERTURA], |f| {
+            Ok(AperturaDelDia {
+                fecha: f.get(0)?,
+                hora: f.get(1)?,
+                causa: f.get(2)?,
+                detalle: f.get(3)?,
+                usuario: f.get(4)?,
+                total_venta: f.get(5)?,
+            })
+        })?;
+        Ok(filas.collect::<Result<_, _>>()?)
+    }
+
     // ---- Códigos de caja (D20, D21; reserva desde el esquema 4) --------------------------------
 
     fn uso(en: Option<String>, usuario: Option<String>) -> Option<UsoCodigo> {
@@ -691,6 +732,25 @@ mod pruebas {
         assert_eq!((autorizacion.as_str(), evento.as_str()), ("codigo", EVENTO_APERTURA));
         let filas = base.ventas_del_dia("2026-11-25", false).unwrap();
         assert_eq!(filas[0].producto, EVENTO_APERTURA, "se ve en VENTAS REALIZADAS como en la v2");
+    }
+
+    #[test]
+    fn las_aperturas_del_dia_dicen_la_causa_y_quien() {
+        let (mut base, duena, _, _) = base_con_usuarios();
+        let sesion = base.iniciar_sesion(duena, &m("08:00:00"), None, None).unwrap();
+        base.registrar_apertura(Autorizacion::Permiso, None, &m("09:00:00"), Some(sesion)).unwrap();
+        let item = crate::carrito::FilaCarrito { producto: "blusa".into(), precio: 150.0, cantidad: 2, subtotal: 300.0 };
+        let venta = base.registrar_venta(&[item], 300.0, 0.0, &m("10:00:00"), Some(sesion)).unwrap().unwrap();
+        base.registrar_apertura(Autorizacion::Venta, Some(venta), &m("10:00:00"), Some(sesion)).unwrap();
+        // Como las que vienen de la v2: solo el evento, sin fila en `aperturas_caja`.
+        base.registrar_evento(EVENTO_APERTURA, Some("Se abrió la caja desde el botón de la hoja."), &m("11:00:00"), None).unwrap();
+        base.registrar_evento("CORTE DE CAJA", None, &m("12:00:00"), None).unwrap();
+        let a = base.aperturas_del_dia("2026-11-25").unwrap();
+        assert_eq!(a.len(), 3, "solo aperturas");
+        assert_eq!((a[0].causa.as_deref(), a[0].usuario.as_deref(), a[0].total_venta), (Some("permiso"), Some("nancy"), None));
+        assert_eq!((a[1].causa.as_deref(), a[1].total_venta), (Some("venta"), Some(300.0)));
+        assert_eq!((a[2].causa.as_deref(), a[2].usuario.as_deref()), (None, None));
+        assert!(base.aperturas_del_dia("2026-11-26").unwrap().is_empty());
     }
 
     #[test]

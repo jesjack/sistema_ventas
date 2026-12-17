@@ -246,6 +246,50 @@ body,
   gap: 16px;
 }
 
+/* Ver ventas → Aperturas de caja: tabla simple (con un botón por fila, que NexSheets no lleva). */
+.caja__aperturas {
+  overflow: auto;
+  border: 1px solid var(--nx-border);
+  border-radius: 12px;
+}
+
+.caja__aperturas table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--nx-text-small);
+}
+
+.caja__aperturas th {
+  position: sticky;
+  top: 0;
+  padding: 8px 12px;
+  background: var(--nx-surface-raised, var(--nx-bg));
+  color: var(--nx-fg-muted);
+  font-weight: 600;
+  text-align: left;
+}
+
+.caja__aperturas td {
+  padding: 4px 12px;
+  border-top: 1px solid var(--nx-border);
+}
+
+.caja__aperturas-hora {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.caja__aperturas-accion {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+/* Las del cobro de una venta son las de siempre: más tenues, para que resalten las demás. */
+.caja__aperturas tr[data-causa='venta'] td:not(.caja__aperturas-accion) {
+  color: var(--nx-fg-muted);
+}
+
 .caja__ventas-cabecera h2 {
   margin: 0;
   font-family: var(--nx-font-heading);

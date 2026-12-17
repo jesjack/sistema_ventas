@@ -335,7 +335,24 @@ fn ventas_del_dia(estado: tauri::State<'_, Compartido>, fecha: String) -> Result
             return Err("Solo puedes ver las ventas de hoy.".into());
         }
         // Hoy: desde el último corte, o con el cambio del corte de un día anterior que siga valiendo.
-        if es_hoy { b.ventas_de_hoy(&fecha) } else { b.ventas_del_dia(&fecha, false) }.map_err(|e| e.to_string())
+        let mut filas = if es_hoy { b.ventas_de_hoy(&fecha) } else { b.ventas_del_dia(&fecha, false) }.map_err(|e| e.to_string())?;
+        // Las aperturas del cajón van en su propia tabla (`aperturas_del_dia`), no entre las ventas.
+        filas.retain(|f| !(f.producto == nucleo::caja::EVENTO_APERTURA && f.precio.is_none()));
+        Ok(filas)
+    })
+}
+
+/// APERTURAS DE CAJA de un día completo: cuándo, por qué y quién. Solo los administradores ("sin
+/// límite" o "desarrollador"), como las ventas de otros días: la empleada no las ve.
+#[tauri::command]
+fn aperturas_del_dia(estado: tauri::State<'_, Compartido>, fecha: String) -> Result<Vec<nucleo::caja::AperturaDelDia>, String> {
+    let es_hoy = fecha == Momento::ahora().fecha;
+    let sesion = estado.lock().map_err(|e| e.to_string())?.sesion.clone().ok_or("No hay sesión abierta.")?;
+    con_base(&estado, |b| {
+        if !ve_otros_dias(b, sesion.usuario_id)? {
+            return Err("No tienes permiso para ver las aperturas de caja.".into());
+        }
+        b.aperturas_del_dia(&fecha).map_err(|e| e.to_string())
     })
 }
 
@@ -1608,7 +1625,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, cambiar_usuario_sistema, arranque, guardar_arranque, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real, margenes_etiqueta, guardar_margenes_etiqueta, muestra_etiqueta, imprimir_muestra_etiqueta])
+    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, aperturas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, cambiar_usuario_sistema, arranque, guardar_arranque, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real, margenes_etiqueta, guardar_margenes_etiqueta, muestra_etiqueta, imprimir_muestra_etiqueta])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

@@ -280,12 +280,15 @@ export function Canal({
   )
 }
 
-export function PanelGrabaciones() {
+/** `ir`: abrir en el día de ese momento (ms) y reproducir desde ahí; si no, como siempre. */
+export function PanelGrabaciones({ ir = null }: { ir?: number | null } = {}) {
   const reproductor = useMemo(() => new Reproductor(), [])
   const [dia, setDia] = useState(() => {
-    const d = new Date()
+    const d = new Date(ir ?? Date.now())
     return new Date(d.getFullYear(), d.getMonth(), d.getDate())
   })
+  // El salto pedido se hace una sola vez, al cargar su día; luego el día se elige como siempre.
+  const pendiente = useRef(ir)
   const [canales, setCanales] = useState<CanalDia[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [estado, setEstado] = useState<Instantanea>(reproductor.instantanea())
@@ -321,7 +324,12 @@ export function PanelGrabaciones() {
         // Hoy: un minuto antes de lo último grabado; otro día: desde su primera grabación.
         const inicios = c.flatMap((x) => x.tramos.map((t) => deTexto(t.inicio)))
         const fines = c.flatMap((x) => x.tramos.map((t) => deTexto(t.fin)))
-        if (inicios.length) reproductor.ir(esHoy ? Math.max(...fines) - 60_000 : Math.min(...inicios))
+        const salto = pendiente.current
+        pendiente.current = null
+        if (salto !== null && salto >= dia.getTime() && salto < dia.getTime() + DIA_MS) {
+          reproductor.ir(salto)
+          reproductor.alternar() // estaba en pausa (se pausó arriba): a reproducir
+        } else if (inicios.length) reproductor.ir(esHoy ? Math.max(...fines) - 60_000 : Math.min(...inicios))
         else reproductor.ir(dia.getTime())
       },
       (e) => vigente && setError(String(e)),
