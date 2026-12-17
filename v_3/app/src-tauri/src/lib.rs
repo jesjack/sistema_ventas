@@ -346,7 +346,6 @@ fn ventas_del_dia(estado: tauri::State<'_, Compartido>, fecha: String) -> Result
 /// límite" o "desarrollador"), como las ventas de otros días: la empleada no las ve.
 #[tauri::command]
 fn aperturas_del_dia(estado: tauri::State<'_, Compartido>, fecha: String) -> Result<Vec<nucleo::caja::AperturaDelDia>, String> {
-    let es_hoy = fecha == Momento::ahora().fecha;
     let sesion = estado.lock().map_err(|e| e.to_string())?.sesion.clone().ok_or("No hay sesión abierta.")?;
     con_base(&estado, |b| {
         if !ve_otros_dias(b, sesion.usuario_id)? {
