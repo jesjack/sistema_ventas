@@ -9,6 +9,7 @@ import { useAltoDisponible, useMarcoHoja } from './marcoHoja.ts'
 import { Icono } from './iconos.tsx'
 import { EditarCodigo, PanelCodigos, PanelRegistro, type CodigoBarras } from './codigos.tsx'
 import { COLUMNA_CANTIDAD, FilasDelCarrito, MenuCarrito, type ControlCarrito } from './carritoHoja.tsx'
+import { CurvaHoja } from './curvaHoja.tsx'
 import { PanelCatalogo } from './catalogo.tsx'
 import { PanelBotones } from './adminBotones.tsx'
 import { PanelPermisos } from './adminPermisos.tsx'
@@ -140,6 +141,15 @@ type EstadoActualizacion =
   | { paso: 'instalando'; nueva: VersionNueva }
   | { paso: 'instalada'; version: string }
   | { paso: 'error'; texto: string }
+/** Elementos que ya hacen algo con Intro: con el foco en ellos, Intro no cobra ni abre la caja. */
+const USAN_INTRO = [
+  'input', 'textarea', 'select', 'button', 'a[href]', 'summary', '[contenteditable]:not([contenteditable="false"])',
+  '.nx-sheets', '[role="button"]', '[role="link"]', '[role="menuitem"]', '[role="option"]', '[role="checkbox"]',
+  '[role="radio"]', '[role="switch"]', '[role="tab"]', '[role="combobox"]', '[role="listbox"]', '[role="grid"]',
+  '[role="gridcell"]', '[role="slider"]', '[role="spinbutton"]', '[role="textbox"]', '[role="treeitem"]',
+].join(', ')
+/** Cada cuánto busca el desarrollador una versión nueva en segundo plano (GitHub: 60 consultas/h). */
+const BUSCAR_ACTUALIZACION_MS = 20 * 60 * 1000
 type Aviso = { tono: 'success' | 'warning' | 'danger' | 'neutral'; texto: string; id?: string }
 /** Los avisos del formulario de captura se reemplazan entre sí y se quitan al agregar al carrito. */
 const AVISO_FORMULARIO = 'caja-formulario'
@@ -179,7 +189,7 @@ interface Dispositivo {
 
 /** Pie de la columna de botones: la versión y si cada aparato está conectado (sin hablarles: solo
     mira el sistema). */
-function EstadoDispositivos() {
+function EstadoDispositivos({ actualizacion }: { actualizacion?: { estado: EstadoActualizacion; instalar: (n: VersionNueva) => void } }) {
   const [d, setD] = useState<{ version: string; impresora: Dispositivo; etiquetadora: Dispositivo; escaner: Dispositivo } | null>(null)
   useEffect(() => {
     const leer = () => invoke<typeof d>('dispositivos').then(setD, () => {})
@@ -206,8 +216,37 @@ function EstadoDispositivos() {
         {renglon('Escáner', d.escaner, 'conectado', 'desconectado', 'sin lectura directa')}
       </ul>
       <span className="caja__nota">Versión {d.version}</span>
+      {actualizacion && <AvisoActualizacion estado={actualizacion.estado} instalar={actualizacion.instalar} />}
     </div>
   )
+}
+
+/** Solo el desarrollador: la versión nueva que encontró la búsqueda de fondo, para instalarla ahí
+    mismo (el detalle y las notas siguen en Desarrollador → Actualización). */
+function AvisoActualizacion({ estado, instalar }: { estado: EstadoActualizacion; instalar: (n: VersionNueva) => void }) {
+  if (estado.paso === 'hay')
+    return (
+      <div className="caja__actualizacion">
+        <span className="caja__nota">
+          Hay una versión nueva: <strong>{estado.nueva.version}</strong>
+        </span>
+        <NexButton appearance="filled" density="compact" onClick={() => instalar(estado.nueva)}>
+          Actualizar
+        </NexButton>
+      </div>
+    )
+  if (estado.paso === 'instalando') return <span className="caja__nota">Instalando la {estado.nueva.version}… escribe la contraseña cuando el sistema la pida.</span>
+  if (estado.paso === 'instalada')
+    return (
+      <div className="caja__actualizacion">
+        <span className="caja__nota">Quedó instalada la {estado.version}.</span>
+        <NexButton appearance="filled" density="compact" onClick={() => void invoke('reiniciar_caja')}>
+          Reiniciar la caja
+        </NexButton>
+      </div>
+    )
+  if (estado.paso === 'error') return <span className="caja__nota caja__nota--error">{estado.texto}</span>
+  return null
 }
 
 export default function App() {
@@ -749,6 +788,29 @@ export default function App() {
     }
   }
 
+  // Intro sin nada que lo use (el foco en el fondo, en un texto, tras un clic fuera de los campos)
+  // hace lo mismo que en Producto: abrir la caja o cobrar. Antes había que tener Producto enfocado y
+  // quien atiende no lo sabía. Va en burbuja: si un campo, botón, hoja o modal lo usó, ya no llega.
+  const refIntroLibre = useRef<() => void>(() => {})
+  refIntroLibre.current = () => {
+    if (producto.trim()) refPrecio.current?.focus()
+    else if (carrito.length) abrirCobro()
+    else void abrirCaja()
+  }
+  useEffect(() => {
+    if (vista !== 'carrito') return
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
+      const destino = e.target instanceof Element ? e.target : null
+      if (destino?.closest(USAN_INTRO)) return
+      if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="menu"]')) return
+      e.preventDefault()
+      refIntroLibre.current()
+    }
+    window.addEventListener('keydown', alTeclear)
+    return () => window.removeEventListener('keydown', alTeclear)
+  }, [vista])
+
   const teclaAgregar = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -996,6 +1058,66 @@ export default function App() {
     }
   }
   const esDesarrollador = estadoCaja?.permisos.includes('desarrollador') ?? false
+
+  // Actualizaciones. `silenciosa`: la búsqueda de fondo del desarrollador (la PC casi nunca tiene
+  // internet): un fallo no se muestra y no pisa lo que ya se sabía ni una instalación en curso.
+  const buscarActualizacion = (silenciosa: boolean) => {
+    if (!silenciosa) setActualizacion({ paso: 'buscando' })
+    invoke<{ actual: string; nueva: VersionNueva | null }>('buscar_actualizacion').then(
+      (b) =>
+        setActualizacion((antes) =>
+          silenciosa && (antes.paso === 'instalando' || antes.paso === 'instalada' || antes.paso === 'buscando')
+            ? antes
+            : b.nueva
+              ? { paso: 'hay', actual: b.actual, nueva: b.nueva }
+              : { paso: 'al-dia', actual: b.actual },
+        ),
+      (e) => !silenciosa && setActualizacion({ paso: 'error', texto: String(e) }),
+    )
+  }
+  const instalarActualizacion = (nueva: VersionNueva) => {
+    setActualizacion({ paso: 'instalando', nueva })
+    invoke<string>('instalar_actualizacion', { version: nueva.version }).then(
+      (version) => setActualizacion({ paso: 'instalada', version }),
+      (e) => setActualizacion({ paso: 'error', texto: String(e) }),
+    )
+  }
+  const refBuscarActualizacion = useRef(buscarActualizacion)
+  refBuscarActualizacion.current = buscarActualizacion
+  useEffect(() => {
+    if (!esDesarrollador) return
+    const buscar = () => refBuscarActualizacion.current(true)
+    buscar()
+    const id = setInterval(buscar, BUSCAR_ACTUALIZACION_MS)
+    return () => clearInterval(id)
+  }, [esDesarrollador])
+
+  // Arranque de esta PC (Desarrollador): abrir al iniciar sesión y pantalla completa (`arranque.rs`).
+  const [arranque, setArranque] = useState<{ abrir_al_iniciar_sesion: boolean; pantalla_completa: boolean } | null>(null)
+  useEffect(() => {
+    if (vista !== 'desarrollador') return
+    invoke<typeof arranque>('arranque').then(setArranque, (e) => setAviso({ tono: 'danger', texto: `No se pudo leer el arranque: ${e}` }))
+  }, [vista, setAviso])
+  const guardarArranque = (nuevo: NonNullable<typeof arranque>) => {
+    const antes = arranque
+    setArranque(nuevo)
+    invoke('guardar_arranque', { ajuste: nuevo }).catch((e) => {
+      setArranque(antes)
+      setAviso({ tono: 'danger', texto: `No se pudo guardar el arranque: ${e}` })
+    })
+  }
+
+  const [cambiandoUsuario, setCambiandoUsuario] = useState(false)
+  const cambiarUsuario = () => {
+    setCambiandoUsuario(true)
+    invoke<string>('cambiar_usuario_sistema').then(
+      () => setCambiandoUsuario(false),
+      (e) => {
+        setCambiandoUsuario(false)
+        setAviso({ tono: 'danger', texto: String(e) })
+      },
+    )
+  }
   /** Dueños ("abrir caja sin límite") y desarrollo: grabaciones, exportar e información del DVR. */
   const veGrabaciones = esDesarrollador || (estadoCaja?.permisos.includes('abrir_caja_sin_limite') ?? false)
 
@@ -1157,24 +1279,34 @@ export default function App() {
                 </NexProvider>
               </NexMorph.Target>
   )
-  const botonDe = (b: Boton) => {
+  // LIMPIAR y COBRAR van pegados bajo el carrito (en ese orden), no en la columna. Siguen siendo
+  // botones configurables: solo salen si este usuario los tiene.
+  const ACCIONES_HOJA = ['limpiar_carrito', 'cobrar_carrito']
+  const botonesHoja = ACCIONES_HOJA.flatMap((a) => botones.filter((b) => b.accion === a))
+  const botonesColumna = botones.filter((b) => !ACCIONES_HOJA.includes(b.accion))
+  const botonDe = (b: Boton, enHoja = false) => {
     const hacer = accion(b.accion)
     const deshabilitado = typeof hacer === 'string' || turnoPerdido
+    // LIMPIAR bajo la hoja: solo el bote de basura.
+    const soloIcono = enHoja && b.accion === 'limpiar_carrito'
     const boton = (
       <NexButton
         key={b.id}
+        className={enHoja ? `caja__accion-hoja caja__accion-hoja--${b.accion === 'cobrar_carrito' ? 'cobrar' : 'limpiar'}` : undefined}
         appearance={b.accion === 'cobrar_carrito' ? 'filled' : 'default'}
         // Compactos (como la hoja de la v2): con la densidad normal, 10 botones no caben en una
         // ventana de ~600 px y la página se desplaza (segunda barra junto a la de VENTAS REALIZADAS).
         density="compact"
-        fullWidth
-        contentAlign="start"
+        fullWidth={!enHoja}
+        contentAlign={soloIcono ? 'center' : 'start'}
         iconStart={<Icono nombre={b.accion} />}
         disabled={deshabilitado}
-        title={typeof hacer === 'string' ? hacer : undefined}
+        title={typeof hacer === 'string' ? hacer : soloIcono ? b.etiqueta : undefined}
+        aria-label={soloIcono ? b.etiqueta : undefined}
         onClick={typeof hacer === 'string' ? undefined : hacer}
       >
-        <span className="caja__boton-texto">{b.etiqueta}</span>
+        {soloIcono ? undefined : <span className="caja__boton-texto">{b.etiqueta}</span>}
+        {enHoja && b.accion === 'cobrar_carrito' && <CurvaHoja />}
       </NexButton>
     )
     if (b.accion === 'cobrar_carrito')
@@ -1381,7 +1513,10 @@ export default function App() {
                 />
               </div>
 
-              <div ref={refHoja} className={carrito.length ? 'caja__marco-hoja' : 'caja__marco-hoja caja__marco-hoja--vacio'}>
+              <div
+                ref={refHoja}
+                className={['caja__marco-hoja', !carrito.length && 'caja__marco-hoja--vacio', botonesHoja.length > 0 && 'caja__marco-hoja--con-acciones'].filter(Boolean).join(' ')}
+              >
                 <NexSheets
                   className="caja__hoja"
                   headerCursors={NEX_CURSORS.adwaita}
@@ -1407,6 +1542,7 @@ export default function App() {
                     alSalir={enfocarProducto}
                     alQuitar={quitarFilas}
                     alSumar={(fila, cuanto) => carrito[fila] && fijarCantidad(fila, carrito[fila].cantidad + cuanto)}
+                    alIntro={() => refIntroLibre.current()}
                   />
                 </NexSheets>
                 <MenuCarrito
@@ -1423,9 +1559,16 @@ export default function App() {
                 )}
               </div>
 
-              <div className="caja__total">
-                <span>Total</span>
-                <strong>{dinero(total)}</strong>
+              <div className="caja__pie-hoja">
+                {botonesHoja.length > 0 && (
+                  <div className="caja__acciones-hoja" role="group" aria-label="Carrito">
+                    {botonesHoja.map((b) => botonDe(b, true))}
+                  </div>
+                )}
+                <div className="caja__total">
+                  <span>Total</span>
+                  <strong>{dinero(total)}</strong>
+                </div>
               </div>
             </>
           )}
@@ -1600,27 +1743,14 @@ export default function App() {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <NexButton
                   disabled={actualizacion.paso === 'buscando' || actualizacion.paso === 'instalando'}
-                  onClick={() => {
-                    setActualizacion({ paso: 'buscando' })
-                    invoke<{ actual: string; nueva: VersionNueva | null }>('buscar_actualizacion').then(
-                      (b) => setActualizacion(b.nueva ? { paso: 'hay', actual: b.actual, nueva: b.nueva } : { paso: 'al-dia', actual: b.actual }),
-                      (e) => setActualizacion({ paso: 'error', texto: String(e) }),
-                    )
-                  }}
+                  onClick={() => buscarActualizacion(false)}
                 >
                   {actualizacion.paso === 'buscando' ? 'Buscando…' : 'Buscar actualización'}
                 </NexButton>
                 {actualizacion.paso === 'hay' && (
                   <NexButton
                     appearance="filled"
-                    onClick={() => {
-                      const nueva = actualizacion.nueva
-                      setActualizacion({ paso: 'instalando', nueva })
-                      invoke<string>('instalar_actualizacion', { version: nueva.version }).then(
-                        (version) => setActualizacion({ paso: 'instalada', version }),
-                        (e) => setActualizacion({ paso: 'error', texto: String(e) }),
-                      )
-                    }}
+                    onClick={() => instalarActualizacion(actualizacion.nueva)}
                   >
                     Instalar la {actualizacion.nueva.version}
                   </NexButton>
@@ -1648,6 +1778,27 @@ export default function App() {
                 <p className="caja__nota">Quedó instalada la {actualizacion.version}. Reinicia la caja para usarla.</p>
               )}
               {actualizacion.paso === 'error' && <p className="caja__aviso caja__aviso--warning" role="alert">{actualizacion.texto}</p>}
+
+              <h3>Arranque</h3>
+              <p className="caja__nota">De esta PC (todas las cuentas). Se aplica la próxima vez que se abra la caja.</p>
+              {arranque ? (
+                <>
+                  <NexCheckbox
+                    label="Abrir la caja al iniciar sesión"
+                    description="Cualquier usuario de esta PC: al entrar a su sesión se abre la caja sola."
+                    checked={arranque.abrir_al_iniciar_sesion}
+                    onChange={(e) => guardarArranque({ ...arranque, abrir_al_iniciar_sesion: e.currentTarget.checked })}
+                  />
+                  <NexCheckbox
+                    label="Empezar en pantalla completa"
+                    description="Como F11 (F11 sigue saliendo y entrando)."
+                    checked={arranque.pantalla_completa}
+                    onChange={(e) => guardarArranque({ ...arranque, pantalla_completa: e.currentTarget.checked })}
+                  />
+                </>
+              ) : (
+                <p className="caja__nota">Leyendo…</p>
+              )}
 
               <h3>Aspecto</h3>
               <NexCheckbox
@@ -1695,7 +1846,7 @@ export default function App() {
         </section>
 
         <aside className="caja__botones" aria-label="Botones">
-          {botones.map(botonDe)}
+          {botonesColumna.map((b) => botonDe(b))}
           {botones.length === 0 && <p className="caja__nota">Este usuario no tiene botones asignados.</p>}
           {/* Código escaneado que no estaba registrado: producto y precio (como la v2). */}
           <NexMorph open={registroCodigo !== null} onOpenChange={(abierto) => !abierto && (setRegistroCodigo(null), enfocarProducto())}>
@@ -1874,7 +2025,7 @@ export default function App() {
             </NexMorph>
           )}
           <div className="caja__sesion">
-            <EstadoDispositivos />
+            <EstadoDispositivos actualizacion={esDesarrollador ? { estado: actualizacion, instalar: instalarActualizacion } : undefined} />
             {info ? (
               <NexBadge tone="success" dot>
                 {info.usuario ? `${info.usuario} · sesión ${info.sesion_id}` : 'sin sesión'}
@@ -1884,6 +2035,14 @@ export default function App() {
                 {errorBase ?? 'Abriendo la base…'}
               </NexBadge>
             )}
+            <NexButton
+              density="compact"
+              disabled={cambiandoUsuario}
+              title="Pasa a la pantalla de inicio del sistema para que otra persona entre con su usuario (esta sesión sigue abierta)"
+              onClick={cambiarUsuario}
+            >
+              {cambiandoUsuario ? 'Cambiando…' : 'Cambiar de usuario'}
+            </NexButton>
           </div>
         </aside>
       </main>

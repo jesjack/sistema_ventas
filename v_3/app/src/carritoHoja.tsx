@@ -2,7 +2,7 @@
 //
 // - Clic en una celda selecciona toda la fila; clic en la cantidad deja solo esa celda (editable).
 // - Tab va y viene entre la fila completa y su cantidad. Con la fila elegida, un número empieza a
-//   escribir la cantidad (0 quita el producto), Intro la edita, + y − suman o restan uno, Supr quita
+//   escribir la cantidad (0 quita el producto), Intro cobra (o abre la caja, como en Producto), + y − suman o restan uno, Supr quita
 //   el producto y Escape vuelve al campo Producto.
 // - Clic derecho (o la tecla Menú / Mayús+F10) abre el menú del producto (ver `MenuCarrito`).
 //
@@ -53,6 +53,8 @@ export function FilasDelCarrito(props: {
   alSalir: () => void
   alQuitar: (filas: number[]) => void
   alSumar: (fila: number, cuanto: number) => void
+  /** Intro con una fila elegida: lo mismo que Intro en Producto (cobrar o abrir la caja). */
+  alIntro: () => void
 }) {
   const sheets = useNexSheets()
   const ref = useRef({ sheets, props })
@@ -114,7 +116,15 @@ export function FilasDelCarrito(props: {
 
     const alTeclear = (e: KeyboardEvent) => {
       const { sheets: s, props: p } = ref.current
-      if (p.filas === 0) return
+      if (p.filas === 0) {
+        // Carrito vacío con la hoja enfocada: Intro abre la caja, como en Producto.
+        if (e.key === 'Enter' && e.target === rejilla()) {
+          e.preventDefault()
+          e.stopPropagation()
+          p.alIntro()
+        }
+        return
+      }
       const sel = s.selection()
       const fila = sel.active.row
       const editando = s.store.get().editing
@@ -164,9 +174,10 @@ export function FilasDelCarrito(props: {
       if (/^\d$/.test(e.key) && filasElegidas(sel).length === 1) {
         parar()
         editarCantidad(fila, e.key)
-      } else if (e.key === 'Enter' && !e.shiftKey && filasElegidas(sel).length === 1) {
+      } else if (e.key === 'Enter' && !e.shiftKey) {
+        // La hoja no se queda con Intro: cobra como en Producto (la cantidad se edita escribiendo).
         parar()
-        editarCantidad(fila)
+        p.alIntro()
       } else if (e.key === '+' || e.key === '-') {
         parar()
         p.alSumar(fila, e.key === '+' ? 1 : -1)

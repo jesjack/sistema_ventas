@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sistema de ventas
+Comment=Abre la caja al iniciar sesión (se apaga en Desarrollador → Arranque)
+Exec=caja --al-iniciar-sesion
+Icon=caja
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-Phase=Applications
+X-GNOME-Autostart-Delay=3

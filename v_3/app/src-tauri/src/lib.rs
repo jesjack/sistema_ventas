@@ -9,6 +9,7 @@
 //! (`v_2/share/ventas.db`) ni ninguna otra con su esquema (el núcleo se niega a migrarla).
 
 mod actualizador;
+mod arranque;
 mod camaras_caja;
 mod escaner;
 #[cfg(unix)]
@@ -1279,6 +1280,42 @@ async fn instalar_actualizacion(app: tauri::AppHandle, estado: tauri::State<'_, 
     .map_err(|e| e.to_string())?
 }
 
+/// Cambiar de usuario en TODO el sistema operativo (no toca la sesión de la caja): primero la
+/// pantalla de inicio de GDM sin cerrar la sesión actual (`gdmflexiserver`, como "Cambiar de
+/// usuario" de GNOME); si no se puede, cierra la sesión del sistema para que el otro entre en la suya.
+/// Si el otro usuario abre la caja, toma el turno y esta se cierra sola como "desplazada" (D8).
+#[tauri::command]
+async fn cambiar_usuario_sistema() -> Result<&'static str, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        use std::process::Command;
+        let fallo_gdm = match Command::new("gdmflexiserver").status() {
+            Ok(s) if s.success() => return Ok("cambio"),
+            Ok(s) => format!("gdmflexiserver terminó con {s}"),
+            Err(e) => format!("gdmflexiserver: {e}"),
+        };
+        log::warn!("No se pudo pasar a la pantalla de inicio ({fallo_gdm}); se cierra la sesión del sistema.");
+        match Command::new("gnome-session-quit").args(["--logout", "--no-prompt"]).status() {
+            Ok(s) if s.success() => Ok("cierre"),
+            Ok(s) => Err(format!("No se pudo cambiar de usuario ({fallo_gdm}) ni cerrar la sesión (gnome-session-quit terminó con {s}).")),
+            Err(e) => Err(format!("No se pudo cambiar de usuario ({fallo_gdm}) ni cerrar la sesión: {e}")),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Cómo arranca la caja en esta PC (Desarrollador → Arranque).
+#[tauri::command]
+fn arranque(estado: tauri::State<'_, Compartido>) -> Result<arranque::Arranque, String> {
+    Ok(arranque::leer(&carpeta_datos(&estado)?))
+}
+
+#[tauri::command]
+fn guardar_arranque(estado: tauri::State<'_, Compartido>, ajuste: arranque::Arranque) -> Result<(), String> {
+    sesion_desarrollador(&estado)?;
+    arranque::guardar(&carpeta_datos(&estado)?, &ajuste)
+}
+
 /// Tras instalar: cierra y vuelve a abrir la caja con el programa nuevo.
 #[tauri::command]
 fn reiniciar_caja(app: tauri::AppHandle) {
@@ -1518,6 +1555,13 @@ pub fn run() {
     println!("{}", escritorio::preparar());
     return;
   }
+  // El arranque automático al iniciar sesión (ver `arranque`): si está apagado en esta PC, no abre.
+  let carpeta = ruta_base().parent().map(Path::to_path_buf).unwrap_or_default();
+  let ajuste_arranque = arranque::leer(&carpeta);
+  if std::env::args().any(|a| a == arranque::AL_INICIAR_SESION) && !ajuste_arranque.abrir_al_iniciar_sesion {
+    println!("Abrir al iniciar sesión está apagado en esta PC.");
+    return;
+  }
   // Todo lo que cree la caja (el diario de SQLite, el ticket simulado, niimbot.log…) queda escribible
   // por todos: en la carpeta compartida lo crea un usuario y lo sobrescribe otro.
   #[cfg(unix)]
@@ -1526,7 +1570,14 @@ pub fn run() {
     libc::umask(0o000);
   }
   let app = tauri::Builder::default()
-    .setup(|app| {
+    .setup(move |app| {
+      if ajuste_arranque.pantalla_completa {
+        if let Some(ventana) = app.get_webview_window("main") {
+          if let Err(e) = ventana.set_fullscreen(true) {
+            log::warn!("No se pudo poner la pantalla completa: {e}");
+          }
+        }
+      }
       let ruta = ruta_base();
       let mut base = abrir(&ruta);
       if let Err(motivo) = &base {
@@ -1557,7 +1608,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real, margenes_etiqueta, guardar_margenes_etiqueta, muestra_etiqueta, imprimir_muestra_etiqueta])
+    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, cambiar_usuario_sistema, arranque, guardar_arranque, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real, margenes_etiqueta, guardar_margenes_etiqueta, muestra_etiqueta, imprimir_muestra_etiqueta])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

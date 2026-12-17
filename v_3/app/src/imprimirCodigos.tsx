@@ -486,8 +486,9 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       setError(String(e))
     }
   }
+  // Fuera del orden de Tab: Tab pasa de un campo al siguiente, no a la lupa (se usa con el ratón).
   const lupa = (que: 'codigo' | 'producto', etiqueta: string) => (
-    <NexIconButton label={etiqueta} density="compact" icon={<NexIcon name="search" />} onClick={() => void abrirLista(que)} />
+    <NexIconButton label={etiqueta} density="compact" tabIndex={-1} icon={<NexIcon name="search" />} onClick={() => void abrirLista(que)} />
   )
 
   useEffect(() => {

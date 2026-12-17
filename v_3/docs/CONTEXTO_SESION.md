@@ -1,7 +1,7 @@
 # Contexto para continuar la V3 (Rust + Tauri + NexFluid)
 
 Documento de traspaso entre sesiones de trabajo (con o sin Claude). **Léelo antes de seguir.**
-Última actualización: 2026-12-16 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
+Última actualización: 2026-12-17 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
 
 ## 1. La decisión de fondo
 
@@ -132,7 +132,7 @@ No se instala desde GitHub (es un monorepo que hay que compilar). El script comp
 `jesjack/feat/caja-v3`, empaqueta los CINCO paquetes (foundation, core, components, sheets, react)
 desde una copia temporal con la versión `<base de NexFluid>-caja.N` y los pone en
 `v_3/app/vendor/` (`file:` en `dependencies` + `overrides`, porque se piden entre sí con versión
-exacta). Hoy: **`0.11.1-caja.29`**.
+exacta). Hoy: **`0.11.1-caja.32`**.
 
 - **Empaquetar SIEMPRE desde una copia temporal.** `npm version` dentro del repo de NexFluid
   (que usa *npm workspaces*) rompió su instalación local una vez; se arregló con `npm ci`.
@@ -604,3 +604,45 @@ corrección `5908ce1` en la rama de errores, mezclada en sugerencias y caja-v3; 
 commits locales que esperaban (sugerencias +3, caja-v3 +5: NexSheets `canEdit`, cursores,
 NexButtonGroup, iconos). La caja sigue en `0.11.1-caja.29`: la corrección llega al volver a
 empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja.css`.
+
+**Ajustes de la pantalla de venta (2026-12-17, sin probar aún en la app real).**
+- **Intro libre:** si Intro llega a la ventana sin que nada lo use (foco en el fondo, tras un clic fuera
+  de los campos), hace lo mismo que en Producto: con texto pasa a Precio; con carrito, cobra; vacío,
+  abrir caja (D23). Solo en la vista Carrito, sin modal ni menú abierto; no actúa si el foco está en un
+  campo, botón, hoja o algo con rol interactivo (`USAN_INTRO` en `App.tsx`).
+- **Actualización en el pie (solo desarrollador):** busca en segundo plano al abrir y cada 20 min
+  (`BUSCAR_ACTUALIZACION_MS`; sin internet no avisa nada) y, si hay versión nueva, la muestra junto a
+  los dispositivos con un botón **Actualizar** (y luego **Reiniciar la caja**).
+- **Cambiar de usuario (todo el sistema):** botón en el pie; comando `cambiar_usuario_sistema`:
+  `gdmflexiserver` (pantalla de inicio de GDM, la sesión actual sigue abierta) y, si falla,
+  `gnome-session-quit --logout --no-prompt`. No toca la sesión de la caja: si el otro usuario abre la
+  caja, toma el turno y esta se cierra como "desplazada". **No probado** (sacaría de la sesión).
+- **Tab salta la lupa** de Imprimir códigos (`tabIndex={-1}`; sigue con el ratón).
+- **LIMPIAR y COBRAR bajo el carrito:** ya no están en la columna; cuelgan de la esquina inferior
+  izquierda de la hoja (que pierde esa esquina), fundidos, con curva invertida en la esquina superior
+  derecha de COBRAR (`::after` con `var(--nx-fill)`). Siguen siendo botones configurables: solo
+  salen si el usuario los tiene. El Total queda a la derecha en el mismo renglón. Fuera de la vista
+  Carrito ya no se ven (antes COBRAR seguía en la columna).
+  LIMPIAR va solo con el icono del bote (la etiqueta queda como nombre accesible y tooltip).
+  **Membrana y curva que se infla:** con esquinas a 0, el trazo de `membraneOutline` se pasa ~2 px
+  (seis puntos iguales en la esquina y la curva suave se pasa de largo): era "la línea que se
+  escapa". **Corregido de raíz en NexFluid** (hallazgo **23**, rama de errores `45b29a9`, mezclado
+  en sugerencias y caja-v3; **sin subir**; la caja usa `0.11.1-caja.32`): un tramo de largo cero se
+  dibuja recto y los puntos de una esquina viva comparten la normal diagonal. Además
+  `.caja__acciones-hoja` recorta solo hacia ARRIBA (`overflow: hidden` con 48 px de holgura a los
+  lados y abajo), para que al inflarse no se monte en la hoja. NO con `clip-path: inset()` negativo en el botón: en la app real (composición por GPU,
+  `will-change: transform`) recortaba en la caja; sin composición (capturas) sí funcionaba. (Con `live: false`
+  se quitaba la línea pero la zona de brillo salía como un rectángulo.) La curva invertida es
+  `src/curvaHoja.tsx`: un SVG dentro de COBRAR que lee en cada cuadro el `d` de
+  `.nx-surface__fill` (puntos 9–14 = lado derecho) y crece con lo que se infla; hereda
+  `--nx-fill`. Depende del orden de puntos de `membraneOutline` (6 y 6): si NexFluid lo cambia,
+  revisar `LADO_DERECHO`.
+- **La hoja del carrito ya no se queda con Intro:** con una fila elegida (o el carrito vacío), Intro
+  cobra o abre la caja como en Producto (`alIntro`). La cantidad se edita escribiendo un número, con
+  + / −, desde el menú, o con Intro en la celda de cantidad (Tab o clic). Antes Intro en la fila la editaba.
+- **Arranque (2026-12-17):** el `.deb` instala `/etc/xdg/autostart/sistema-de-ventas.desktop`
+  (`caja --al-iniciar-sesion`): la caja se abre sola al iniciar sesión cualquier usuario. Y al abrir
+  se pone en pantalla completa (F11 sigue alternando). Ambos se apagan en Desarrollador → Arranque;
+  el ajuste es de la PC (`arranque.json` junto a la base, como `etiquetadora.json`; sin archivo, los
+  dos encendidos). Con "abrir al iniciar sesión" apagado, ese arranque termina sin abrir nada
+  (`src-tauri/src/arranque.rs`). Llega con la próxima versión publicada; no probado en la caja aún.

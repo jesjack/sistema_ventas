@@ -858,3 +858,93 @@ body,
   opacity: 0;
   pointer-events: none;
 }
+
+/*
+ * LIMPIAR y COBRAR pegados a la esquina inferior izquierda del carrito, como una pestaña que cuelga
+ * de la hoja: la hoja pierde su esquina inferior izquierda, los dos botones se funden (sin espacio ni
+ * redondeo donde se tocan ni arriba) y el de la derecha se une a la hoja con una curva invertida
+ * (el `::after`, del mismo relleno que el botón: sigue su color al pasar el puntero).
+ */
+.caja__marco-hoja--con-acciones .caja__hoja.nx-sheets {
+  border-bottom-left-radius: 0;
+}
+.caja__pie-hoja {
+  --caja-curva-hoja: var(--nx-control-radius, 10px);
+  /* Lo que los botones pueden inflarse hacia la derecha y hacia abajo. */
+  --caja-holgura-hoja: 48px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  /* Sin el espacio de la columna de venta: los botones tocan la hoja. */
+  margin-top: -12px;
+}
+.caja__pie-hoja .caja__total {
+  margin-left: auto;
+  padding-top: 10px;
+}
+.caja__acciones-hoja {
+  display: inline-flex;
+  align-items: stretch;
+}
+.caja__accion-hoja.nx-button {
+  --nx-r-tl: 0px;
+  --nx-r-tr: 0px;
+  --nx-r-br: 0px;
+  --nx-r-bl: 0px;
+}
+.caja__acciones-hoja > :first-child .caja__accion-hoja.nx-button,
+.caja__acciones-hoja > .caja__accion-hoja.nx-button:first-child {
+  --nx-r-bl: var(--caja-curva-hoja);
+}
+.caja__acciones-hoja > :last-child .caja__accion-hoja.nx-button,
+.caja__acciones-hoja > .caja__accion-hoja.nx-button:last-child {
+  --nx-r-br: var(--caja-curva-hoja);
+}
+.caja__acciones-hoja > :not(:first-child) .caja__accion-hoja.nx-button,
+.caja__acciones-hoja > .caja__accion-hoja.nx-button:not(:first-child) {
+  margin-inline-start: calc(var(--nx-edge, 1px) * -1);
+}
+.caja__acciones-hoja .caja__accion-hoja.nx-button:is(:hover, :focus-visible) {
+  z-index: 1;
+}
+/*
+ * Con la membrana SVG: se infla al pasar el puntero hacia abajo y a los lados, pero no hacia arriba
+ * (se montaría en la hoja). La punta de las esquinas vivas se corrigió de raíz en NexFluid (hallazgo
+ * 23, caja.32); aquí solo queda el recorte de arriba.
+ */
+.caja__acciones-hoja {
+  /* El recorte lo hace el contenedor (overflow) y no `clip-path` en el botón: en la app real WebKitGTK
+     compone el botón por GPU (`will-change: transform`) y ahí `clip-path: inset()` con márgenes
+     negativos recortaba en la caja (sin inflado ni curva); sin composición sí funcionaba. */
+  overflow: hidden;
+  padding: 0 var(--caja-holgura-hoja) var(--caja-holgura-hoja);
+  margin: 0 calc(-1 * var(--caja-holgura-hoja)) calc(-1 * var(--caja-holgura-hoja));
+  pointer-events: none;
+}
+.caja__acciones-hoja > * {
+  pointer-events: auto;
+}
+/* La curva invertida de COBRAR (`curvaHoja.tsx`): del mismo relleno que el botón. */
+.caja__curva-hoja {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: -1;
+}
+.caja__curva-hoja path {
+  fill: var(--nx-fill);
+  transition: fill var(--nx-motion-state-duration) var(--nx-motion-state-easing);
+}
+.caja__nota--error {
+  color: var(--nx-danger);
+}
+.caja__actualizacion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
