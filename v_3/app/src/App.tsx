@@ -142,13 +142,18 @@ type EstadoActualizacion =
   | { paso: 'instalando'; nueva: VersionNueva }
   | { paso: 'instalada'; version: string }
   | { paso: 'error'; texto: string }
-/** Elementos que ya hacen algo con Intro: con el foco en ellos, Intro no cobra ni abre la caja. */
+/** Elementos que ya hacen algo con Intro: con el foco en ellos, Intro no cobra ni abre la caja.
+ *  Las casillas, opciones de un segmentado, pestañas, interruptores y deslizadores no usan Intro (solo
+ *  Espacio o las flechas): con el foco ahí, Intro cobra o abre la caja. */
 const USAN_INTRO = [
-  'input', 'textarea', 'select', 'button', 'a[href]', 'summary', '[contenteditable]:not([contenteditable="false"])',
-  '.nx-sheets', '[role="button"]', '[role="link"]', '[role="menuitem"]', '[role="option"]', '[role="checkbox"]',
-  '[role="radio"]', '[role="switch"]', '[role="tab"]', '[role="combobox"]', '[role="listbox"]', '[role="grid"]',
-  '[role="gridcell"]', '[role="slider"]', '[role="spinbutton"]', '[role="textbox"]', '[role="treeitem"]',
+  'input:not([type="checkbox"], [type="radio"], [type="range"])', 'textarea', 'select', 'summary',
+  '[contenteditable]:not([contenteditable="false"])', '.nx-sheets', '[role="menuitem"]', '[role="option"]',
+  '[role="combobox"]', '[role="listbox"]', '[role="grid"]', '[role="gridcell"]', '[role="spinbutton"]',
+  '[role="textbox"]', '[role="treeitem"]',
 ].join(', ')
+/** Botones y enlaces: Intro los activa solo si se llegó a ellos con el teclado (Tab). Si el foco se
+ *  quedó ahí tras un clic (p. ej. LIMPIAR), Intro cobra o abre la caja como en Producto. */
+const BOTONES = 'button, a[href], [role="button"], [role="link"]'
 /** Cada cuánto busca el desarrollador una versión nueva en segundo plano (GitHub: 60 consultas/h). */
 const BUSCAR_ACTUALIZACION_MS = 20 * 60 * 1000
 type Aviso = { tono: 'success' | 'warning' | 'danger' | 'neutral'; texto: string; id?: string }
@@ -286,11 +291,22 @@ export default function App() {
   // ajustan al contenido y al ancho disponible (Producto ocupa lo que sobra: sin hueco a la derecha).
   const refHoja = useRef<HTMLDivElement>(null)
   const marcoHoja = useMarcoHoja(refHoja, [vista])
-  const libroCarrito = useMemo<Workbook>(() => {
+  const anchosHojaCarrito = useMemo(() => {
     const nodo = refHoja.current
-    if (!nodo || !marcoHoja.anchoUtil) return libroDeCarrito(carrito)
-    return libroDeCarrito(carrito, anchosCarrito(carrito, marcoHoja.anchoUtil, medidorDeTexto(nodo)))
+    if (!nodo || !marcoHoja.anchoUtil) return null
+    return anchosCarrito(carrito, marcoHoja.anchoUtil, medidorDeTexto(nodo))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `fuentes`: al cargar, se vuelve a medir
   }, [carrito, marcoHoja.anchoUtil, marcoHoja.fuentes])
+  const libroCarrito = useMemo<Workbook>(
+    () => (anchosHojaCarrito ? libroDeCarrito(carrito, anchosHojaCarrito) : libroDeCarrito(carrito)),
+    [carrito, anchosHojaCarrito],
+  )
+  // Los campos de captura, alineados con las columnas de la hoja: Producto sobre los rótulos y
+  // Producto, Precio sobre Precio, Cantidad sobre C. y Subtotal (el resto). Sin medidas aún, las
+  // proporciones de siempre (caja.css).
+  const columnasEntrada: CSSProperties | undefined = anchosHojaCarrito
+    ? { gridTemplateColumns: `${marcoHoja.anchoRotulos + anchosHojaCarrito[0]}px ${anchosHojaCarrito[1]}px minmax(0, 1fr)` }
+    : undefined
   const [fechas, setFechas] = useState<string[]>([])
   const [fecha, setFecha] = useState<string | null>(null)
   const [lineasVenta, setLineasVenta] = useState<LineaVenta[]>([])
@@ -816,6 +832,8 @@ export default function App() {
       if (e.key !== 'Enter' || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
       const destino = e.target instanceof Element ? e.target : null
       if (destino?.closest(USAN_INTRO)) return
+      const boton = destino?.closest(BOTONES)
+      if (boton && boton.matches(':focus-visible')) return
       if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="menu"]')) return
       e.preventDefault()
       refIntroLibre.current()
@@ -824,10 +842,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', alTeclear)
   }, [vista])
 
+  // Intro en Precio o Cantidad agrega. Sin producto ni precio escritos no hay nada que agregar:
+  // cobra o abre la caja, como Intro en Producto (quien atiende no tiene que volver a Producto).
   const teclaAgregar = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
-      intentarAgregar()
+      if (e.repeat) return
+      if (!producto.trim() && !precio.trim()) refIntroLibre.current()
+      else intentarAgregar()
     }
   }
 
@@ -1300,7 +1322,7 @@ export default function App() {
   const botonDe = (b: Boton, enHoja = false) => {
     const hacer = accion(b.accion)
     const deshabilitado = typeof hacer === 'string' || turnoPerdido
-    // LIMPIAR bajo la hoja: solo el bote de basura.
+    // LIMPIAR bajo la hoja: solo la escoba.
     const soloIcono = enHoja && b.accion === 'limpiar_carrito'
     const boton = (
       <NexButton
@@ -1312,7 +1334,8 @@ export default function App() {
         density="compact"
         fullWidth={!enHoja}
         contentAlign={soloIcono ? 'center' : 'start'}
-        iconStart={<Icono nombre={b.accion} />}
+        // LIMPIAR (solo icono) más grande: la escoba con sus destellos no se distinguía a 18 px.
+        iconStart={<Icono nombre={b.accion} tam={soloIcono ? 22 : 18} />}
         disabled={deshabilitado}
         title={typeof hacer === 'string' ? hacer : soloIcono ? b.etiqueta : undefined}
         aria-label={soloIcono ? b.etiqueta : undefined}
@@ -1493,7 +1516,8 @@ export default function App() {
 
           {vista === 'carrito' && (
             <>
-              <div className="caja__entrada">
+              {/* Pegados encima del carrito, en una sola pieza con la hoja (como LIMPIAR y COBRAR abajo). */}
+              <div className="caja__entrada caja__entrada--hoja" style={columnasEntrada}>
                 <NexCombobox
                   ref={refProducto}
                   label="Producto"
@@ -1575,7 +1599,8 @@ export default function App() {
                 )}
               </div>
 
-              <div className="caja__pie-hoja">
+              {/* LIMPIAR mide lo que la columna de rótulos: la unión con COBRAR cae sobre su línea. */}
+              <div className="caja__pie-hoja" style={{ '--caja-ancho-rotulos': `${marcoHoja.anchoRotulos}px` } as CSSProperties}>
                 {botonesHoja.length > 0 && (
                   <div className="caja__acciones-hoja" role="group" aria-label="Carrito">
                     {botonesHoja.map((b) => botonDe(b, true))}

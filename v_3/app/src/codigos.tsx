@@ -49,14 +49,17 @@ export function BuscadorProducto(props: {
       label="Producto"
       description="Elige uno del catálogo (Tab); si escribes uno que no está, se agrega al catálogo."
       value={props.nombre}
-      options={opciones.map((p) => ({ value: String(p.id), label: p.nombre }))}
+      // El valor lleva la posición, como en el carrito: al completar una palabra entra arriba el producto
+      // exacto ("blusa" sobre "blusa de licra") y la marca vuelve a la primera; con solo el id se
+      // quedaba en la que estaba y Tab elegía "blusa de licra".
+      options={opciones.map((p, i) => ({ value: `${i}:${p.id}`, label: p.nombre }))}
       filter={false}
       tabSelects
       autoFocus={props.autoFocus}
       trailing={props.trailing}
       onValueChange={(v) => props.cambiar(v, null)}
       onOptionSelect={(o) => {
-        props.cambiar(o.label, Number(o.value))
+        props.cambiar(o.label, Number(o.value.split(':')[1]))
         props.alElegir?.()
       }}
     />

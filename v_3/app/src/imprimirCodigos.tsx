@@ -696,7 +696,9 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           ref={refCodigo}
           label="Código (máx. 6)"
           value={codigo}
-          options={sugeridos.map((c) => ({ value: c.codigo, label: c.codigo, description: `${formatearNombre(c.producto)} · ${dinero(c.precio)}` }))}
+          // Con la posición en el valor (como Producto): si al terminar de escribir entra arriba el
+          // código exacto, la marca vuelve a él y Tab lo elige.
+          options={sugeridos.map((c, i) => ({ value: `${i}:${c.codigo}`, label: c.codigo, description: `${formatearNombre(c.producto)} · ${dinero(c.precio)}` }))}
           filter={false}
           tabSelects
           onValueChange={(v) => {

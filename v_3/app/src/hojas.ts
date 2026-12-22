@@ -56,9 +56,12 @@ export function anchosAjustados(
   flexible: number,
   disponible: number,
   medir: (texto: string, encabezado?: boolean) => number,
+  minimos: Readonly<Record<number, number>> = {},
 ): Record<number, number> {
   const anchos = encabezados.map((e, c) =>
-    Math.ceil(Math.max(medir(e, true) + RELLENO_CABEZA, ...(valores[c] ?? []).map((v) => medir(v) + RELLENO_CELDA))),
+    Math.ceil(
+      Math.max(medir(e, true) + RELLENO_CABEZA, minimos[c] ?? 0, ...(valores[c] ?? []).map((v) => medir(v) + RELLENO_CELDA)),
+    ),
   )
   const resto = anchos.reduce((suma, a, c) => (c === flexible ? suma : suma + a), 0)
   anchos[flexible] = Math.max(anchos[flexible]!, Math.floor(disponible - resto))
@@ -73,6 +76,10 @@ const moneda = new Intl.NumberFormat(IDIOMA_HOJAS, FORMATO_MONEDA)
 export const FORMATOS_CARRITO = { 1: FORMATO_MONEDA, 3: FORMATO_MONEDA }
 export const FORMATOS_VENTAS = { 2: FORMATO_MONEDA, 4: FORMATO_MONEDA }
 
+/** Anchos mínimos del carrito: los campos de captura van pegados encima, alineados con sus columnas
+ *  (Precio sobre Precio; Cantidad sobre C. + Subtotal), y un campo necesita más que un número. */
+const MINIMOS_CARRITO = { 1: 130, 3: 90 }
+
 /** Anchos del carrito: Precio, C. y Subtotal a su contenido (como se VEN, con $); Producto ocupa el resto. */
 export function anchosCarrito(
   carrito: readonly FilaCarrito[],
@@ -85,7 +92,7 @@ export function anchosCarrito(
     carrito.map((f) => String(f.cantidad)),
     carrito.map((f) => moneda.format(f.subtotal)),
   ]
-  return anchosAjustados(ENCABEZADOS_CARRITO, valores, 0, disponible, medir)
+  return anchosAjustados(ENCABEZADOS_CARRITO, valores, 0, disponible, medir, MINIMOS_CARRITO)
 }
 
 /** Libro con una hoja: una fila por producto; el subtotal es una fórmula (`=Precio*Cantidad`). */

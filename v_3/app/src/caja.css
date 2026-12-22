@@ -904,6 +904,63 @@ body,
 }
 
 /*
+ * Producto, Precio y Cantidad pegados encima del carrito: una sola pieza con la hoja, como LIMPIAR y
+ * COBRAR abajo. Sin espacio entre los campos ni con la hoja; solo conservan su esquina el de la
+ * izquierda (arriba a la izquierda) y el de la derecha (arriba a la derecha), y la hoja pierde las
+ * dos de arriba. Los bordes que se tocan se enciman (1 px) para no verse dobles. Las etiquetas
+ * siguen encima de cada campo.
+ */
+.caja__entrada--hoja {
+  --caja-radio-entrada: var(--nx-sheets-radius, 12px);
+  --nx-sheets-radius: 12px;
+  position: relative;
+  /* Sobre la hoja (z 1): su borde de abajo y la lista de sugerencias de Producto. */
+  z-index: 2;
+  gap: 0;
+  /* Sin el espacio de la columna de venta, y encimado al borde de arriba de la hoja. */
+  margin-bottom: calc(-12px - var(--nx-edge, 1px));
+}
+.caja__entrada--hoja .nx-input {
+  border-radius: 0;
+}
+.caja__entrada--hoja > :first-child .nx-input {
+  border-top-left-radius: var(--caja-radio-entrada);
+}
+.caja__entrada--hoja > :last-child .nx-input {
+  border-top-right-radius: var(--caja-radio-entrada);
+}
+.caja__entrada--hoja > :not(:first-child) {
+  margin-inline-start: calc(var(--nx-edge, 1px) * -1);
+}
+/* El campo con el foco (o el puntero) va encima de sus vecinos y de la hoja: su anillo se ve entero. */
+.caja__entrada--hoja .nx-input:is(:hover, :focus-within) {
+  position: relative;
+  z-index: 1;
+}
+.caja__entrada--hoja + .caja__marco-hoja .caja__hoja.nx-sheets {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+/* Las celdas fijas de la cabecera de NexSheets (sticky, z-index 2) se pintaban encima del borde de
+   abajo de los campos y del propio borde de la hoja (un box-shadow inset queda bajo los hijos): la
+   unión se perdía. La hoja aísla sus capas (quedan bajo los campos) y su borde se repinta encima:
+   con `::before` (el `::after` es el anillo de foco de NexSheets, z-index 6), sobre la cabecera (4). */
+.caja__entrada--hoja + .caja__marco-hoja {
+  isolation: isolate;
+  /* Encima de LIMPIAR y COBRAR (encimados 1 px): el borde de abajo de la hoja marca la unión. */
+  z-index: 1;
+}
+.caja__entrada--hoja + .caja__marco-hoja .caja__hoja.nx-sheets::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 var(--nx-edge, 1px) var(--nx-border);
+  pointer-events: none;
+}
+
+/*
  * LIMPIAR y COBRAR pegados a la esquina inferior izquierda del carrito, como una pestaña que cuelga
  * de la hoja: la hoja pierde su esquina inferior izquierda, los dos botones se funden (sin espacio ni
  * redondeo donde se tocan ni arriba) y el de la derecha se une a la hoja con una curva invertida
@@ -920,8 +977,9 @@ body,
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  /* Sin el espacio de la columna de venta: los botones tocan la hoja. */
-  margin-top: -12px;
+  /* Sin el espacio de la columna de venta, y encimados 1 px al borde de abajo de la hoja: si solo la
+     tocaban, su borde y el de la hoja se veían como una línea doble (más gruesa). */
+  margin-top: calc(-12px - var(--nx-edge, 1px));
 }
 .caja__pie-hoja .caja__total {
   margin-left: auto;
@@ -936,6 +994,13 @@ body,
   --nx-r-tr: 0px;
   --nx-r-br: 0px;
   --nx-r-bl: 0px;
+}
+/* LIMPIAR (solo la escoba) del ancho de la columna de rótulos de la hoja (lo mide `useMarcoHoja`):
+   la unión con COBRAR sigue la línea de esa columna. */
+.caja__pie-hoja .caja__accion-hoja--limpiar.nx-button {
+  width: var(--caja-ancho-rotulos, auto);
+  min-width: 0;
+  padding-inline: 0;
 }
 .caja__acciones-hoja > :first-child .caja__accion-hoja.nx-button,
 .caja__acciones-hoja > .caja__accion-hoja.nx-button:first-child {

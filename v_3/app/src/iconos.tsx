@@ -5,8 +5,16 @@
 const TRAZOS: Record<string, string[]> = {
   // Billete
   cobrar_carrito: ['M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z', 'M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5', 'M6.5 9.5v.01', 'M17.5 14.5v.01'],
-  // Bote de basura
-  limpiar_carrito: ['M4 7h16', 'M9 7V4.5h6V7', 'M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12', 'M10 11v6', 'M14 11v6'],
+  // Escoba con destellos (limpiar: no es borrar algo guardado, como sugería el bote de basura)
+  limpiar_carrito: [
+    'M21 3l-7 7',
+    'M11.5 8.5l4 4',
+    'M11.5 8.5L3.5 12l8.5 8.5 3.5-8',
+    'M7 15.5l2.5-2.5',
+    'M9.5 18l2.5-2.5',
+    'M6 2.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z',
+    'M12 2v2M11 3h2',
+  ],
   // Cajón de dinero
   abrir_caja: ['M3 13h18v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M5 13l1.5-7h11l1.5 7', 'M10 16.5h4', 'M9 9h6'],
   // Tijeras

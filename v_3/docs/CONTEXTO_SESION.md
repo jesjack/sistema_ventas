@@ -1,7 +1,7 @@
 # Contexto para continuar la V3 (Rust + Tauri + NexFluid)
 
 Documento de traspaso entre sesiones de trabajo (con o sin Claude). **Léelo antes de seguir.**
-Última actualización: 2026-12-17 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
+Última actualización: 2026-12-22 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
 
 ## 1. La decisión de fondo
 
@@ -660,3 +660,29 @@ empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja
   el ajuste es de la PC (`arranque.json` junto a la base, como `etiquetadora.json`; sin archivo, los
   dos encendidos). Con "abrir al iniciar sesión" apagado, ese arranque termina sin abrir nada
   (`src-tauri/src/arranque.rs`). Llega con la próxima versión publicada; no probado en la caja aún.
+- **Campos pegados a la hoja e Intro en más sitios (2026-12-22, sin probar aún en la app real).**
+  Producto, Precio y Cantidad forman una sola pieza encima del carrito (`.caja__entrada--hoja` en
+  `caja.css`): sin espacio entre ellos ni con la hoja, bordes encimados 1 px, esquina redonda solo
+  arriba a la izquierda (Producto) y arriba a la derecha (Cantidad); la hoja pierde las dos de arriba.
+  Las etiquetas siguen encima. Las celdas fijas de la cabecera de NexSheets (sticky, z 2–4) tapaban
+  el borde de abajo de los campos y el propio borde de la hoja (box-shadow inset, queda bajo los hijos):
+  el marco aísla sus capas y el borde se repinta con `.nx-sheets::before` (z 5). NO con `::after`: es
+  el anillo de foco de NexSheets (`opacity: 0` sin foco, z 6). Las divisiones de los campos caen sobre
+  las de las columnas (`columnasEntrada` en `App.tsx`, con los anchos de `anchosCarrito`): Producto =
+  rótulos + Producto, Precio = Precio, Cantidad = C. + Subtotal. Para que Precio sirva como campo, la
+  columna tiene mínimo 130 px y Subtotal 90 (`MINIMOS_CARRITO` en `hojas.ts`); Producto cede el resto.
+  LIMPIAR y COBRAR también se enciman 1 px (antes solo tocaban la hoja: línea doble, "más gruesa") y la
+  hoja va encima de ellos (z 1; los campos z 2, por la lista de sugerencias): se ve el borde de la hoja.
+  LIMPIAR lleva una **escoba con destellos** en vez del bote de basura (`iconos.tsx`; a 22 px, los
+  demás a 18) y mide lo que la columna de rótulos (`--caja-ancho-rotulos`, de `useMarcoHoja`): la unión
+  con COBRAR cae sobre la línea de esa columna. **Intro:** en Precio o Cantidad sin producto ni precio escritos, cobra
+  o abre la caja (antes avisaba "Falta el producto"). El Intro libre ya no se detiene en botones
+  enfocados con el ratón (`:focus-visible` falso, p. ej. tras un clic en LIMPIAR) ni en casillas,
+  segmentados, pestañas, interruptores o deslizadores (no usan Intro); con Tab a un botón, Intro lo
+  sigue activando (`USAN_INTRO` y `BOTONES` en `App.tsx`). Probado en WebKitGTK sin ventana con un
+  `__TAURI_INTERNALS__` simulado (medidas de los bordes, Intro en Precio/Cantidad/botón/segmentado).
+- **Imprimir códigos: palabra completa + Tab (2026-12-22).** Producto (`BuscadorProducto` en
+  `codigos.tsx`, también lo usan Códigos) y Código ahora llevan la posición en el valor de cada
+  sugerencia, como el Producto del carrito (`${i}:${id}`): al completar una palabra entra arriba el
+  producto exacto ("blusa" sobre "blusa de licra") y la marca vuelve a la primera, así que Tab elige lo
+  escrito. Con solo el id la marca se quedaba en la de antes. Probado con sugerencias simuladas.
