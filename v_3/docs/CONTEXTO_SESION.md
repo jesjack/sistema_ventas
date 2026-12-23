@@ -686,3 +686,15 @@ empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja
   sugerencia, como el Producto del carrito (`${i}:${id}`): al completar una palabra entra arriba el
   producto exacto ("blusa" sobre "blusa de licra") y la marca vuelve a la primera, así que Tab elige lo
   escrito. Con solo el id la marca se quedaba en la de antes. Probado con sugerencias simuladas.
+- **Bordes del carrito y atajos (2026-12-23, 3.0.0-beta.11).** El borde de la hoja del carrito ahora es
+  un `border` real (`caja.css`): el `::before` repintado de la beta.10 tapaba la línea de abajo de la
+  selección y el circulito. Sin línea de retícula junto al borde (derecha de Subtotal, columna 5; abajo
+  de la última fila, con un `<style>` por su `aria-rowindex` en `App.tsx`): antes se veía doble. Con el
+  borde, las columnas empiezan 1 px más adentro (`BORDE_HOJA`, sumado a campos y a LIMPIAR). El
+  circulito de rellenar se oculta en el carrito (no sirve ahí y quedaba cortado). LIMPIAR: borde con
+  `outline` CSS (el de la membrana SVG cae a medio píxel y se veía más grueso) y siempre encima de
+  COBRAR (`z-index: 2`): la unión es gris. **Atajos Alt + letra** (`ATAJOS` en `App.tsx`; elegidos por
+  el usuario en vez de teclas F, F1 es Ayuda por convención): C cobrar, L limpiar, A abrir caja,
+  V ventas, T corte, P catálogo, B códigos de barras, I imprimir, M cámaras. Hacen clic en el botón
+  (`data-atajo`): solo si está a la vista y habilitado, nunca con un modal o menú abierto; AltGr no
+  cuenta. El atajo se ve en la esquina inferior derecha de cada botón (`.caja__atajo`).

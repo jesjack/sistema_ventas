@@ -941,23 +941,33 @@ body,
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
-/* Las celdas fijas de la cabecera de NexSheets (sticky, z-index 2) se pintaban encima del borde de
-   abajo de los campos y del propio borde de la hoja (un box-shadow inset queda bajo los hijos): la
-   unión se perdía. La hoja aísla sus capas (quedan bajo los campos) y su borde se repinta encima:
-   con `::before` (el `::after` es el anillo de foco de NexSheets, z-index 6), sobre la cabecera (4). */
+/*
+ * El borde de la hoja del carrito es un `border` real, no el box-shadow inset de NexSheets: este queda
+ * bajo los hijos, así que la cabecera fija (sticky) lo tapaba arriba y en los rótulos. Repintarlo
+ * encima (como en la beta.10) tapaba a su vez la selección (su línea de abajo se ocultaba) y el
+ * circulito. Con `border` el contenido queda dentro y nada lo tapa; `useMarcoHoja` mide por dentro.
+ * Las líneas de la retícula que caen junto al borde se quitan (si no, se veía doble): la de la
+ * derecha de Subtotal (columna 5) y la de abajo de la última fila (en `App.tsx`, por su número).
+ */
 .caja__entrada--hoja + .caja__marco-hoja {
   isolation: isolate;
   /* Encima de LIMPIAR y COBRAR (encimados 1 px): el borde de abajo de la hoja marca la unión. */
   z-index: 1;
 }
-.caja__entrada--hoja + .caja__marco-hoja .caja__hoja.nx-sheets::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 var(--nx-edge, 1px) var(--nx-border);
-  pointer-events: none;
+.caja__entrada--hoja + .caja__marco-hoja .caja__hoja.nx-sheets {
+  border: var(--nx-edge, 1px) solid var(--nx-border);
+  box-shadow: none;
+}
+.caja__entrada--hoja + .caja__marco-hoja .nx-sheet__head[aria-colindex='5'] {
+  box-shadow: none;
+}
+.caja__entrada--hoja + .caja__marco-hoja .nx-sheet__cell[aria-colindex='5'] {
+  box-shadow: inset 0 -1px var(--nx-sheet-grid);
+}
+/* El circulito de rellenar (NexSheets) en el carrito no sirve (solo se edita la cantidad, una por una)
+   y en la última columna quedaba cortado por el borde. */
+.caja__marco-hoja .nx-sheet__fill {
+  display: none;
 }
 
 /*
@@ -1001,6 +1011,19 @@ body,
   width: var(--caja-ancho-rotulos, auto);
   min-width: 0;
   padding-inline: 0;
+  /* Siempre encima de COBRAR (también cuando COBRAR tiene el puntero): la unión es el borde gris de
+     LIMPIAR, en la misma línea que la columna de rótulos. Con el rosa de COBRAR encima parecían
+     desalineados. */
+  z-index: 2;
+  /* Su borde como el de la hoja y los campos: una línea CSS nítida de 1 px. El de la membrana (SVG)
+     cae a medio píxel del borde de la caja y se veía más grueso y de otro tono. */
+  --nx-edge-color: transparent;
+  outline: var(--nx-edge, 1px) solid var(--nx-border);
+  outline-offset: calc(-1 * var(--nx-edge, 1px));
+}
+.caja__pie-hoja .caja__accion-hoja--limpiar.nx-button:focus-visible {
+  outline: 2px solid var(--nx-accent);
+  outline-offset: -2px;
 }
 .caja__acciones-hoja > :first-child .caja__accion-hoja.nx-button,
 .caja__acciones-hoja > .caja__accion-hoja.nx-button:first-child {
@@ -1056,4 +1079,30 @@ body,
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
+}
+
+/* Lugar para el atajo: el texto no llega a la esquina. */
+.nx-button[data-atajo]:not(.caja__accion-hoja--limpiar) {
+  padding-inline-end: 34px;
+}
+/* LIMPIAR (solo la escoba, 45 px): la escoba sube y el atajo queda debajo, a la derecha. */
+.caja__pie-hoja .caja__accion-hoja--limpiar.nx-button {
+  align-items: flex-start;
+  padding-top: 2px;
+}
+.caja__accion-hoja--limpiar .caja__atajo {
+  right: 3px;
+  bottom: 1px;
+  font-size: 8px;
+}
+/* El atajo de cada botón configurable (Alt + letra, `ATAJOS` en App.tsx), en su esquina inferior derecha. */
+.caja__atajo {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  font: 600 9px / 1 var(--nx-font-mono);
+  letter-spacing: -0.02em;
+  opacity: 0.55;
+  pointer-events: none;
+  white-space: nowrap;
 }

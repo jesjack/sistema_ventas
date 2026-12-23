@@ -154,6 +154,23 @@ const USAN_INTRO = [
 /** Botones y enlaces: Intro los activa solo si se llegó a ellos con el teclado (Tab). Si el foco se
  *  quedó ahí tras un clic (p. ej. LIMPIAR), Intro cobra o abre la caja como en Producto. */
 const BOTONES = 'button, a[href], [role="button"], [role="link"]'
+/** El borde de la hoja del carrito (`border` en caja.css): las columnas empiezan después de él. */
+const BORDE_HOJA = 1
+/** Atajos de los botones configurables: Alt + letra (`KeyboardEvent.code`, igual con cualquier
+ *  distribución de teclado). Hacen clic en el botón mismo: respetan sus permisos, su modal y que esté
+ *  a la vista (COBRAR y LIMPIAR solo en la vista Carrito). Ver `alAtajo`. */
+const ATAJOS: Record<string, string> = {
+  cobrar_carrito: 'C',
+  limpiar_carrito: 'L',
+  abrir_caja: 'A',
+  ver_ventas: 'V',
+  corte_de_caja: 'T',
+  autocompletado: 'P',
+  ver_codigos_de_barras: 'B',
+  imprimir_varios_codigos: 'I',
+  imprimir_codigo_de_barras: 'I',
+  ver_camaras: 'M',
+}
 /** Cada cuánto busca el desarrollador una versión nueva en segundo plano (GitHub: 60 consultas/h). */
 const BUSCAR_ACTUALIZACION_MS = 20 * 60 * 1000
 type Aviso = { tono: 'success' | 'warning' | 'danger' | 'neutral'; texto: string; id?: string }
@@ -305,7 +322,7 @@ export default function App() {
   // Producto, Precio sobre Precio, Cantidad sobre C. y Subtotal (el resto). Sin medidas aún, las
   // proporciones de siempre (caja.css).
   const columnasEntrada: CSSProperties | undefined = anchosHojaCarrito
-    ? { gridTemplateColumns: `${marcoHoja.anchoRotulos + anchosHojaCarrito[0]}px ${anchosHojaCarrito[1]}px minmax(0, 1fr)` }
+    ? { gridTemplateColumns: `${BORDE_HOJA + marcoHoja.anchoRotulos + anchosHojaCarrito[0]}px ${anchosHojaCarrito[1]}px minmax(0, 1fr)` }
     : undefined
   const [fechas, setFechas] = useState<string[]>([])
   const [fecha, setFecha] = useState<string | null>(null)
@@ -844,6 +861,26 @@ export default function App() {
 
   // Intro en Precio o Cantidad agrega. Sin producto ni precio escritos no hay nada que agregar:
   // cobra o abre la caja, como Intro en Producto (quien atiende no tiene que volver a Producto).
+  // Atajos Alt + letra de los botones (ATAJOS): hacen clic en el botón a la vista. Sin modal ni menú
+  // abierto (el cobro, el código de la caja… tienen sus propias teclas). En captura: los campos y la
+  // hoja no lo ven. AltGr (Alt derecho en teclados latinos) escribe caracteres: no cuenta.
+  useEffect(() => {
+    const alAtajo = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.getModifierState('AltGraph')) return
+      const letra = /^Key([A-Z])$/.exec(e.code)?.[1]
+      if (!letra) return
+      if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="menu"]')) return
+      const boton = document.querySelector<HTMLButtonElement>(`button[data-atajo="${letra}"]`)
+      if (!boton) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.repeat || boton.disabled) return
+      boton.click()
+    }
+    window.addEventListener('keydown', alAtajo, { capture: true })
+    return () => window.removeEventListener('keydown', alAtajo, { capture: true })
+  }, [])
+
   const teclaAgregar = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
       e.preventDefault()
@@ -1324,6 +1361,7 @@ export default function App() {
     const deshabilitado = typeof hacer === 'string' || turnoPerdido
     // LIMPIAR bajo la hoja: solo la escoba.
     const soloIcono = enHoja && b.accion === 'limpiar_carrito'
+    const atajo: string | undefined = ATAJOS[b.accion]
     const boton = (
       <NexButton
         key={b.id}
@@ -1337,11 +1375,18 @@ export default function App() {
         // LIMPIAR (solo icono) más grande: la escoba con sus destellos no se distinguía a 18 px.
         iconStart={<Icono nombre={b.accion} tam={soloIcono ? 22 : 18} />}
         disabled={deshabilitado}
-        title={typeof hacer === 'string' ? hacer : soloIcono ? b.etiqueta : undefined}
+        title={typeof hacer === 'string' ? hacer : soloIcono ? `${b.etiqueta}${atajo ? ` (Alt+${atajo})` : ''}` : undefined}
         aria-label={soloIcono ? b.etiqueta : undefined}
+        aria-keyshortcuts={atajo ? `Alt+${atajo}` : undefined}
+        data-atajo={atajo}
         onClick={typeof hacer === 'string' ? undefined : hacer}
       >
         {soloIcono ? undefined : <span className="caja__boton-texto">{b.etiqueta}</span>}
+        {atajo && (
+          <span className="caja__atajo" aria-hidden="true">
+            Alt+{atajo}
+          </span>
+        )}
         {enHoja && b.accion === 'cobrar_carrito' && <CurvaHoja />}
       </NexButton>
     )
@@ -1585,6 +1630,10 @@ export default function App() {
                     alIntro={() => refIntroLibre.current()}
                   />
                 </NexSheets>
+                {/* La última fila no dibuja su línea de abajo: la hoja ya tiene borde y se veía doble.
+                    (NexSheets no marca la última fila; se elige por su número.) */}
+                <style>{`.caja__marco-hoja .nx-sheet__row[aria-rowindex="${Math.max(carrito.length, 1) + 1}"] > :is(*, .nx-sheet__cell[aria-colindex]) { box-shadow: inset -1px 0 var(--nx-sheet-grid); }
+.caja__marco-hoja .nx-sheet__row[aria-rowindex="${Math.max(carrito.length, 1) + 1}"] > .nx-sheet__cell[aria-colindex="5"] { box-shadow: none; }`}</style>
                 <MenuCarrito
                   abierto={menuCarrito && filaMenu ? { x: menuCarrito.x, y: menuCarrito.y, titulo: filaMenu.producto } : null}
                   items={itemsMenuCarrito}
@@ -1600,7 +1649,7 @@ export default function App() {
               </div>
 
               {/* LIMPIAR mide lo que la columna de rótulos: la unión con COBRAR cae sobre su línea. */}
-              <div className="caja__pie-hoja" style={{ '--caja-ancho-rotulos': `${marcoHoja.anchoRotulos}px` } as CSSProperties}>
+              <div className="caja__pie-hoja" style={{ '--caja-ancho-rotulos': `${BORDE_HOJA + marcoHoja.anchoRotulos}px` } as CSSProperties}>
                 {botonesHoja.length > 0 && (
                   <div className="caja__acciones-hoja" role="group" aria-label="Carrito">
                     {botonesHoja.map((b) => botonDe(b, true))}
