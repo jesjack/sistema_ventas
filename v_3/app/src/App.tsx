@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type CSSProperties, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, type CSSProperties, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -132,6 +132,63 @@ function cursorAlFinal(e: FocusEvent<HTMLInputElement>) {
   if (campo.value && campo.selectionStart === 0 && campo.selectionEnd === 0) {
     campo.setSelectionRange(campo.value.length, campo.value.length)
   }
+}
+
+/**
+ * Campos de captura (Producto, Precio, Cantidad): al enfocarlos se selecciona lo escrito y teclear lo
+ * reemplaza. Con un clic, el navegador pondría el cursor donde se hizo clic (al bajar o al soltar el
+ * botón) y quitaría la selección: el primer clic solo enfoca. WebKit además devuelve el cursor a
+ * donde estaba unos milisegundos después del foco (y el borde del campo de NexFluid lo pone al
+ * final): mientras no se toque una tecla ni el ratón (y a lo más 250 ms), se vuelve a seleccionar.
+ */
+function seleccionarAlEnfocar(e: FocusEvent<HTMLInputElement>) {
+  const campo = e.currentTarget
+  const valor = campo.value
+  campo.select()
+  if (!valor) return
+  const vigilar = () => {
+    if (document.activeElement !== campo || campo.value !== valor) return soltar()
+    if (campo.selectionStart === campo.selectionEnd) campo.select()
+  }
+  const soltar = () => {
+    clearTimeout(plazo)
+    document.removeEventListener('selectionchange', vigilar)
+    campo.removeEventListener('keydown', soltar)
+    campo.removeEventListener('mousedown', soltar)
+    campo.removeEventListener('blur', soltar)
+  }
+  const plazo = setTimeout(soltar, 250)
+  document.addEventListener('selectionchange', vigilar)
+  campo.addEventListener('keydown', soltar)
+  campo.addEventListener('mousedown', soltar)
+  campo.addEventListener('blur', soltar)
+}
+function enfocarSinCursor(e: ReactMouseEvent<HTMLInputElement>) {
+  const campo = e.currentTarget
+  if (e.button !== 0 || document.activeElement === campo) return
+  e.preventDefault()
+  campo.focus()
+}
+/**
+ * ← y → pasan al campo de al lado (dentro del mismo `.caja__entrada`) si el cursor ya está en ese
+ * borde o el campo está vacío. Con texto seleccionado, la flecha primero quita la selección (como
+ * siempre). Devuelve si se movió.
+ */
+function flechaEntreCampos(e: ReactKeyboardEvent<HTMLInputElement>): boolean {
+  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false
+  const campo = e.currentTarget
+  const campos = Array.from(campo.closest('.caja__entrada')?.querySelectorAll<HTMLInputElement>('input:not([disabled])') ?? [])
+  const i = campos.indexOf(campo)
+  const adelante = e.key === 'ArrowRight'
+  const otro = campos[adelante ? i + 1 : i - 1]
+  if (i < 0 || !otro) return false
+  const largo = campo.value.length
+  const { selectionStart: desde, selectionEnd: hasta } = campo
+  const enBorde = largo === 0 || (desde === hasta && desde === (adelante ? largo : 0))
+  if (!enBorde) return false
+  e.preventDefault()
+  otro.focus()
+  return true
 }
 
 type VersionNueva = { version: string; notas: string; fecha: string }
@@ -826,6 +883,7 @@ export default function App() {
 
   // Solo llegan las teclas que NexCombobox no usó: Intro con la lista cerrada.
   const teclaProducto = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (flechaEntreCampos(e)) return
     if (e.key === 'Enter') {
       e.preventDefault()
       if (producto.trim()) refPrecio.current?.focus()
@@ -868,8 +926,19 @@ export default function App() {
     const alAtajo = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.getModifierState('AltGraph')) return
       const letra = /^Key([A-Z])$/.exec(e.code)?.[1]
-      if (!letra) return
+      const inicio = e.key === 'Home'
+      if (!letra && !inicio) return
       if (document.querySelector('[aria-modal="true"], [role="dialog"], [role="menu"]')) return
+      // Alt + Inicio: de cualquier pantalla, de vuelta al Carrito con el foco en Producto.
+      if (inicio) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.repeat) return
+        setIrCamaras(null)
+        setVista('carrito')
+        enfocarProducto()
+        return
+      }
       const boton = document.querySelector<HTMLButtonElement>(`button[data-atajo="${letra}"]`)
       if (!boton) return
       e.preventDefault()
@@ -882,6 +951,7 @@ export default function App() {
   }, [])
 
   const teclaAgregar = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (flechaEntreCampos(e)) return
     if (e.key === 'Enter') {
       e.preventDefault()
       if (e.repeat) return
@@ -1508,7 +1578,14 @@ export default function App() {
               setVista(v as Vista)
             }}
             options={[
-              { value: 'carrito', label: 'Carrito' },
+              {
+                value: 'carrito',
+                label: (
+                  <span title="Volver al carrito (Alt+Inicio)">
+                    Carrito <kbd className="caja__atajo-pestana">Alt+Inicio</kbd>
+                  </span>
+                ),
+              },
               { value: 'ventas', label: 'Ver ventas' },
               { value: 'camaras', label: 'Cámaras' },
               { value: 'configuracion', label: 'Configuración' },
@@ -1574,7 +1651,8 @@ export default function App() {
                   onValueChange={setProducto}
                   onOptionSelect={() => requestAnimationFrame(() => refPrecio.current?.focus())}
                   onKeyDown={teclaProducto}
-                  onFocus={cursorAlFinal}
+                  onFocus={seleccionarAlEnfocar}
+                  onMouseDown={enfocarSinCursor}
                 />
                 <NexInput
                   ref={refPrecio}
@@ -1585,7 +1663,8 @@ export default function App() {
                   autoComplete="off"
                   onChange={(e) => setPrecio(e.target.value)}
                   onKeyDown={teclaAgregar}
-                  onFocus={cursorAlFinal}
+                  onFocus={seleccionarAlEnfocar}
+                  onMouseDown={enfocarSinCursor}
                 />
                 <NexInput
                   label="Cantidad"
@@ -1594,7 +1673,8 @@ export default function App() {
                   autoComplete="off"
                   onChange={(e) => setCantidad(e.target.value)}
                   onKeyDown={teclaAgregar}
-                  onFocus={cursorAlFinal}
+                  onFocus={seleccionarAlEnfocar}
+                  onMouseDown={enfocarSinCursor}
                 />
               </div>
 

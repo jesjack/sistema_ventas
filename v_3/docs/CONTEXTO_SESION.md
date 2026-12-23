@@ -1,7 +1,7 @@
 # Contexto para continuar la V3 (Rust + Tauri + NexFluid)
 
 Documento de traspaso entre sesiones de trabajo (con o sin Claude). **Léelo antes de seguir.**
-Última actualización: 2026-12-22 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
+Última actualización: 2026-12-23 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
 
 ## 1. La decisión de fondo
 
@@ -698,3 +698,11 @@ empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja
   V ventas, T corte, P catálogo, B códigos de barras, I imprimir, M cámaras. Hacen clic en el botón
   (`data-atajo`): solo si está a la vista y habilitado, nunca con un modal o menú abierto; AltGr no
   cuenta. El atajo se ve en la esquina inferior derecha de cada botón (`.caja__atajo`).
+- **Teclado en la captura y la hoja (2026-12-23, sin publicar).** Producto, Precio y Cantidad
+  seleccionan su texto al enfocarse (`seleccionarAlEnfocar`; WebKit devuelve el cursor a donde estaba
+  unos ms después del foco, por eso vigila `selectionchange` hasta la primera tecla o clic, ≤ 250 ms;
+  el primer clic solo enfoca: `enfocarSinCursor`). ← / → pasan al campo de al lado si el cursor está
+  en ese borde o el campo está vacío (`flechaEntreCampos`). En la hoja del carrito, Tab recorre fila,
+  cantidad, siguiente fila… y tras la última cantidad (o Mayús+Tab antes de la primera fila) sale al
+  siguiente elemento enfocable de la página (`salir` en `carritoHoja.tsx`): ya no atrapa el foco.
+  **Alt + Inicio** vuelve al Carrito desde cualquier pantalla (foco en Producto); se ve en la pestaña.

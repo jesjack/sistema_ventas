@@ -1,7 +1,8 @@
 // El carrito como hoja (NexSheets): se elige por FILA, salvo la columna de cantidad, que se edita.
 //
 // - Clic en una celda selecciona toda la fila; clic en la cantidad deja solo esa celda (editable).
-// - Tab va y viene entre la fila completa y su cantidad. Con la fila elegida, un número empieza a
+// - Tab recorre cada fila y su cantidad; tras la última (o antes de la primera, con Mayús) sale de
+//   la hoja. Con la fila elegida, un número empieza a
 //   escribir la cantidad (0 quita el producto), Intro cobra (o abre la caja, como en Producto), + y − suman o restan uno, Supr quita
 //   el producto y Escape vuelve al campo Producto.
 // - Clic derecho (o la tecla Menú / Mayús+F10) abre el menú del producto (ver `MenuCarrito`).
@@ -16,6 +17,8 @@ import { selectionAt, selectionRange, useNexSheets, type Selection } from '@nexf
 /** Columnas del carrito: Producto, Precio, C. (cantidad) y Subtotal. */
 const COLUMNAS = 4
 export const COLUMNA_CANTIDAD = 2
+const ENFOCABLES =
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex], [contenteditable="true"]'
 
 export interface ControlCarrito {
   /** Elige la cantidad de la fila y empieza a escribirla. */
@@ -117,6 +120,12 @@ export function FilasDelCarrito(props: {
     const alTeclear = (e: KeyboardEvent) => {
       const { sheets: s, props: p } = ref.current
       if (p.filas === 0) {
+        if (e.key === 'Tab' && e.target === rejilla() && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          e.preventDefault()
+          e.stopPropagation()
+          salir(e.shiftKey)
+          return
+        }
         // Carrito vacío con la hoja enfocada: Intro abre la caja, como en Producto.
         if (e.key === 'Enter' && e.target === rejilla()) {
           e.preventDefault()
@@ -134,17 +143,17 @@ export function FilasDelCarrito(props: {
         if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
           parar()
           s.commitEdit('stay')
-          if (e.key === 'Tab') elegirFila(Math.min(fila, ref.current.props.filas - 1))
-          else rejilla()?.focus({ preventScroll: true })
+          rejilla()?.focus({ preventScroll: true })
+          // La cantidad pudo quitar la fila (0): Tab sigue desde la que quedó en su lugar.
+          if (e.key === 'Tab') tabDesde(Math.min(fila, ref.current.props.filas - 1), true, e.shiftKey)
         }
         return
       }
       if (e.target !== rejilla()) return
       const mod = e.ctrlKey || e.metaKey || e.altKey
-      if (e.key === 'Tab') {
+      if (e.key === 'Tab' && !mod) {
         parar()
-        if (esCantidad(sel)) elegirFila(fila)
-        else editarCantidadSinEscribir(fila)
+        tabDesde(fila, esCantidad(sel), e.shiftKey)
         return
       }
       if (e.key === 'Escape') {
@@ -185,6 +194,31 @@ export function FilasDelCarrito(props: {
         parar()
         p.alQuitar(filasElegidas(sel))
       }
+    }
+    // Tab recorre fila 1, su cantidad, fila 2, su cantidad… (Mayús+Tab al revés). Pasada la última
+    // cantidad, o antes de la primera fila, sale de la hoja al campo o botón de al lado: la hoja no
+    // atrapa el foco.
+    const tabDesde = (fila: number, enCantidad: boolean, atras: boolean) => {
+      const filas = ref.current.props.filas
+      if (filas === 0) return salir(atras)
+      if (atras) {
+        if (enCantidad) elegirFila(fila)
+        else if (fila > 0) editarCantidadSinEscribir(fila - 1)
+        else salir(true)
+      } else if (!enCantidad) editarCantidadSinEscribir(fila)
+      else if (fila < filas - 1) elegirFila(fila + 1)
+      else salir(false)
+    }
+    // El foco pasa al primer elemento enfocable con Tab antes o después de la hoja, en el orden de la
+    // página (lo que haría el navegador si la hoja no usara Tab).
+    const salir = (atras: boolean) => {
+      const candidatos = Array.from(document.querySelectorAll<HTMLElement>(ENFOCABLES)).filter(
+        (el) => el.tabIndex >= 0 && !raiz.contains(el) && !el.closest('[inert], [aria-hidden="true"]') && el.getClientRects().length > 0,
+      )
+      const despues = (el: HTMLElement) => Boolean(raiz.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+      const antes = candidatos.filter((el) => !despues(el))
+      const destino = atras ? antes[antes.length - 1] : candidatos.find(despues)
+      destino?.focus()
     }
     // Tab a la cantidad: la elige sin abrir el editor (escribir o Intro la edita).
     const editarCantidadSinEscribir = (fila: number) => {

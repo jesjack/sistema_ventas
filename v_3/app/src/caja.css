@@ -1106,3 +1106,11 @@ body,
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* El atajo de volver al Carrito (Alt+Inicio), junto a su nombre en las pestañas. */
+.caja__atajo-pestana {
+  margin-inline-start: 4px;
+  font: 600 9px/1 var(--nx-font-mono);
+  letter-spacing: -0.02em;
+  opacity: 0.55;
+}
