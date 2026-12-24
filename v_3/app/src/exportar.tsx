@@ -1,8 +1,10 @@
 // Exportar un tramo de las grabaciones: elegir canales y carpeta, ver lo que ocupará y el avance
 // de cada canal (la caja baja por trozos, uno a la vez; ver `camaras/src/exportar.rs`).
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { enfocablesEn } from './foco.ts'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexCheckbox, NexInput } from '@nexfluid/react'
+import { NexButton, NexCheckbox } from '@nexfluid/react'
+import { Campo } from './campos.tsx'
 import { aTexto, deTexto, type CanalDia } from './reproductor.ts'
 
 export type Fase = 'en-cola' | 'buscando' | 'bajando' | 'uniendo' | 'listo' | 'sin-grabacion' | 'error' | 'cancelado'
@@ -115,7 +117,7 @@ export function PanelExportar({
   if (verResultado && exportacion) return <Avance exportacion={exportacion} alCerrar={alCerrar} />
 
   return (
-    <div className="grab__modal" role="dialog" aria-modal="true" aria-label="Guardar clip">
+    <Dialogo titulo="Guardar clip">
       <div className="grab__ventana">
         <h3>Guardar clip</h3>
         {rango ? (
@@ -142,7 +144,7 @@ export function PanelExportar({
             )
           })}
         </fieldset>
-        <NexInput label="Carpeta" density="compact" value={carpeta} onChange={(e) => setCarpeta(e.target.value)} spellCheck={false} />
+        <Campo label="Carpeta" alEnfocar="final" error={previa && !carpeta.trim() ? 'Escribe la carpeta donde guardarlo.' : undefined} density="compact" value={carpeta} onChange={(e) => setCarpeta(e.target.value)} spellCheck={false} />
         <p className="caja__nota">
           Ocupará unos {tamano(estimado)}
           {previa?.libre != null && <> · libres en el disco: {tamano(previa.libre)}</>}
@@ -158,6 +160,33 @@ export function PanelExportar({
           </NexButton>
         </div>
       </div>
+    </Dialogo>
+  )
+}
+
+/** El modal: al abrir enfoca su primer control, Tab no sale de él y al cerrar el foco vuelve a donde estaba. */
+function Dialogo({ titulo, children }: { titulo: string; children: ReactNode }) {
+  const raiz = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const antes = document.activeElement
+    const primero = raiz.current && enfocablesEn(raiz.current)[0]
+    ;(primero ?? raiz.current)?.focus()
+    return () => {
+      if (antes instanceof HTMLElement && antes.isConnected) antes.focus()
+    }
+  }, [])
+  const alTeclear = (e: KeyboardEvent) => {
+    if (e.key !== 'Tab' || !raiz.current) return
+    const lista = enfocablesEn(raiz.current)
+    const i = lista.indexOf(document.activeElement as HTMLElement)
+    if (i > 0 && i < lista.length - 1) return
+    if (i >= 0 && i === (e.shiftKey ? lista.length - 1 : 0) && lista.length > 1) return
+    e.preventDefault()
+    lista[e.shiftKey ? lista.length - 1 : 0]?.focus()
+  }
+  return (
+    <div ref={raiz} className="grab__modal" role="dialog" aria-modal="true" aria-label={titulo} tabIndex={-1} onKeyDown={alTeclear}>
+      {children}
     </div>
   )
 }
@@ -166,7 +195,7 @@ function Avance({ exportacion: e, alCerrar }: { exportacion: Exportacion; alCerr
   const [error, setError] = useState<string | null>(null)
   const bien = e.canales.filter((c) => c.fase === 'listo').length
   return (
-    <div className="grab__modal" role="dialog" aria-modal="true" aria-label="Guardando clip">
+    <Dialogo titulo="Guardando clip">
       <div className="grab__ventana">
         <h3>{e.terminada ? (bien ? 'Clip guardado' : 'No se guardó el clip') : 'Guardando clip…'}</h3>
         <p className="grab__rango">
@@ -217,6 +246,6 @@ function Avance({ exportacion: e, alCerrar }: { exportacion: Exportacion; alCerr
           )}
         </div>
       </div>
-    </div>
+    </Dialogo>
   )
 }

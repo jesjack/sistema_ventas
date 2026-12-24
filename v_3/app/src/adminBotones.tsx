@@ -5,7 +5,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexInput, NexSelect, NEX_CURSORS } from '@nexfluid/react'
+import { NexButton, NexSelect, NEX_CURSORS } from '@nexfluid/react'
+import { Campo } from './campos.tsx'
 import { NexSheets, cellKey, createSheet, createWorkbook, type Sheet, type Workbook } from '@nexfluid/react/sheets'
 import { ALTO_FILA_HOJA, medidorDeTexto } from './hojas.ts'
 import { useMarcoHoja } from './marcoHoja.ts'
@@ -86,8 +87,11 @@ export function PanelBotones(props: { alCambiar: () => void }) {
     ;[ids[i], ids[j]] = [ids[j]!, ids[i]!]
     void cambiar('ordenar_botones', { ids })
   }
+  const [errorEtiqueta, setErrorEtiqueta] = useState<string | null>(null)
+  useEffect(() => setErrorEtiqueta(null), [editor])
   const guardarEditor = async () => {
     if (!editor) return
+    if (!editor.etiqueta.trim()) return setErrorEtiqueta('Escribe la etiqueta del botón.')
     const ok = editor.id === null
       ? await cambiar('crear_boton', { etiqueta: editor.etiqueta, accion: editor.accion })
       : await cambiar('editar_boton', { boton: editor.id, etiqueta: editor.etiqueta, accion: editor.accion })
@@ -200,12 +204,12 @@ export function PanelBotones(props: { alCambiar: () => void }) {
 
       {editor ? (
         <div className="caja__editor-boton">
-          <NexInput
+          <Campo
             label={editor.id === null ? 'Botón nuevo' : 'Etiqueta'}
             density="compact"
-            autoComplete="off"
             autoFocus
             value={editor.etiqueta}
+            error={errorEtiqueta ?? undefined}
             onChange={(e) => setEditor({ ...editor, etiqueta: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void guardarEditor()

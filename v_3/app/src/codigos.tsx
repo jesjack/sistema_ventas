@@ -4,8 +4,9 @@
 
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexCombobox, NexInput } from '@nexfluid/react'
-import { dinero } from './carrito.ts'
+import { NexButton } from '@nexfluid/react'
+import { Campo, CampoConSugerencias } from './campos.tsx'
+import { dinero, errorDePrecio } from './carrito.ts'
 import { AvisoSugerencia } from './catalogo.tsx'
 
 export interface CodigoBarras {
@@ -29,6 +30,7 @@ export function BuscadorProducto(props: {
   alElegir?: () => void
   refCampo?: Ref<HTMLInputElement>
   autoFocus?: boolean
+  error?: string
   /** Algo dentro del campo, a la derecha (p. ej. la lupa para elegir de la lista completa). */
   trailing?: ReactNode
 }) {
@@ -44,7 +46,7 @@ export function BuscadorProducto(props: {
     invoke<Producto[]>('buscar_productos', { texto }).then((lista) => n === consulta.current && setOpciones(lista), () => {})
   }, [props.nombre])
   const campo = (
-    <NexCombobox
+    <CampoConSugerencias
       ref={props.refCampo}
       label="Producto"
       description="Elige uno del catálogo (Tab); si escribes uno que no está, se agrega al catálogo."
@@ -56,6 +58,7 @@ export function BuscadorProducto(props: {
       filter={false}
       tabSelects
       autoFocus={props.autoFocus}
+      error={props.error}
       trailing={props.trailing}
       onValueChange={(v) => props.cambiar(v, null)}
       onOptionSelect={(o) => {
@@ -75,13 +78,31 @@ export function BuscadorProducto(props: {
   )
 }
 
+/** El campo que está mal; sin `campo`, un error general (de la base, de permisos…). */
+interface ErrorDeCampo {
+  campo?: 'codigo' | 'producto' | 'precio'
+  texto: string
+}
+const errorEn = (error: ErrorDeCampo | null, campo: ErrorDeCampo['campo']) => (error?.campo === campo ? error?.texto : undefined)
+function ErrorGeneral(props: { error: ErrorDeCampo | null }) {
+  if (!props.error || props.error.campo) return null
+  return (
+    <p className="caja__aviso caja__aviso--danger" role="alert">
+      {props.error.texto}
+    </p>
+  )
+}
+
 /** Registrar un código escaneado que no estaba. `registrado` recibe el registro (para el carrito). */
 export function PanelRegistro(props: { codigo: string; registrado: (c: CodigoBarras) => void; cancelar: () => void }) {
   const [producto, setProducto] = useState<{ nombre: string; id: number | null }>({ nombre: '', id: null })
   const [precio, setPrecio] = useState('')
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ErrorDeCampo | null>(null)
   const refPrecio = useRef<HTMLInputElement>(null)
   const registrar = async () => {
+    if (!producto.nombre.trim()) return setError({ campo: 'producto', texto: 'Elige o escribe el producto.' })
+    const malPrecio = errorDePrecio(precio)
+    if (malPrecio) return setError({ campo: 'precio', texto: malPrecio })
     try {
       const c = await invoke<CodigoBarras>('registrar_codigo', {
         codigo: props.codigo,
@@ -91,7 +112,7 @@ export function PanelRegistro(props: { codigo: string; registrado: (c: CodigoBar
       })
       props.registrado(c)
     } catch (e) {
-      setError(String(e))
+      setError({ texto: String(e) })
     }
   }
   return (
@@ -104,20 +125,20 @@ export function PanelRegistro(props: { codigo: string; registrado: (c: CodigoBar
       <BuscadorProducto
         nombre={producto.nombre}
         autoFocus
+        error={errorEn(error, 'producto')}
         cambiar={(nombre, id) => {
           setProducto({ nombre, id })
           setError(null)
         }}
         alElegir={() => requestAnimationFrame(() => refPrecio.current?.focus())}
       />
-      <NexInput
+      <Campo
         ref={refPrecio}
         label="Precio de venta"
         inputMode="decimal"
         leading="$"
-        autoComplete="off"
         value={precio}
-        error={error ?? undefined}
+        error={errorEn(error, 'precio')}
         onChange={(e) => {
           setPrecio(e.target.value)
           setError(null)
@@ -129,6 +150,7 @@ export function PanelRegistro(props: { codigo: string; registrado: (c: CodigoBar
           }
         }}
       />
+      <ErrorGeneral error={error} />
       <div className="caja__cobro-acciones">
         <NexButton appearance="filled" onClick={() => void registrar()}>
           Registrar (Intro)
@@ -179,12 +201,11 @@ export function PanelCodigos(props: { cerrar: () => void; puedeEditar: boolean }
   return (
     <div className="caja__cobro">
       <p className="caja__cobro-total">Códigos de barras registrados</p>
-      <NexInput
+      <Campo
         ref={refBuscar}
         label="Buscar"
         description={conteo}
         placeholder="Código o producto"
-        autoComplete="off"
         value={filtro}
         onChange={(e) => {
           setFiltro(e.target.value)
@@ -254,19 +275,25 @@ export function EditarCodigo(props: { codigo: CodigoBarras; listo: (guardado: Co
     id: props.codigo.producto_id,
   })
   const [precio, setPrecio] = useState(props.codigo.precio.toFixed(2))
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<ErrorDeCampo | null>(null)
   const refPrecio = useRef<HTMLInputElement>(null)
   useEffect(() => {
     requestAnimationFrame(() => refPrecio.current?.select())
   }, [])
   const guardar = async () => {
+    if (!codigo.trim()) return setError({ campo: 'codigo', texto: 'Escribe el código.' })
+    if (!producto.nombre.trim()) return setError({ campo: 'producto', texto: 'Elige o escribe el producto.' })
+    const malPrecio = errorDePrecio(precio)
+    if (malPrecio) return setError({ campo: 'precio', texto: malPrecio })
     try {
       await invoke('actualizar_codigo', { id: props.codigo.id, codigo, productoId: producto.id, producto: producto.nombre, precio })
       // El registro como quedó (el producto pudo agregarse al catálogo con otro formato).
       const lista = await invoke<{ codigos: CodigoBarras[] }>('codigos_barras', { filtro: codigo.trim() })
       props.listo(lista.codigos.find((c) => c.id === props.codigo.id) ?? { ...props.codigo, codigo: codigo.trim(), producto: producto.nombre })
     } catch (e) {
-      setError(String(e))
+      // Un código repetido o muy largo se dice en su campo.
+      const texto = String(e)
+      setError({ campo: /^(Ya hay otro código|El código debe)/.test(texto) ? 'codigo' : undefined, texto })
     }
   }
   const alTeclear = (e: React.KeyboardEvent) => {
@@ -278,24 +305,20 @@ export function EditarCodigo(props: { codigo: CodigoBarras; listo: (guardado: Co
   return (
     <div className="caja__cobro">
       <p className="caja__cobro-total">Editar código de barras</p>
-      <NexInput label="Código" autoComplete="off" value={codigo} onChange={(e) => (setCodigo(e.target.value), setError(null))} onKeyDown={alTeclear} />
-      <BuscadorProducto nombre={producto.nombre} cambiar={(nombre, id) => (setProducto({ nombre, id }), setError(null))} />
-      <NexInput
+      <Campo label="Código" value={codigo} error={errorEn(error, 'codigo')} onChange={(e) => (setCodigo(e.target.value), setError(null))} onKeyDown={alTeclear} />
+      <BuscadorProducto nombre={producto.nombre} error={errorEn(error, 'producto')} cambiar={(nombre, id) => (setProducto({ nombre, id }), setError(null))} />
+      <Campo
         ref={refPrecio}
         label="Precio de venta"
         inputMode="decimal"
         leading="$"
-        autoComplete="off"
         value={precio}
+        error={errorEn(error, 'precio')}
         onChange={(e) => (setPrecio(e.target.value), setError(null))}
         onKeyDown={alTeclear}
       />
       <p className="caja__nota">Las etiquetas ya impresas no cambian: si cambia el código o el precio, vuelva a imprimirlas.</p>
-      {error && (
-        <p className="caja__aviso caja__aviso--danger" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorGeneral error={error} />
       <div className="caja__cobro-acciones">
         <NexButton appearance="filled" onClick={() => void guardar()}>
           Guardar (Intro)

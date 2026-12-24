@@ -4,8 +4,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexCombobox, NexIcon, NexIconButton, NexInput, NEX_CURSORS } from '@nexfluid/react'
-import { dinero } from './carrito.ts'
+import { NexButton, NexIcon, NexIconButton, NEX_CURSORS } from '@nexfluid/react'
+import { Campo, CampoConSugerencias } from './campos.tsx'
+import { dinero, errorDePrecio, leerCantidad, leerNumero } from './carrito.ts'
 import { BuscadorProducto } from './codigos.tsx'
 import { formatearNombre } from './catalogo.tsx'
 import { NexSheets, cellKey, createSheet, createWorkbook, selectionRange, useNexSheets, useSheetsInteraction, type NexSheetsController, type Selection, type Sheet, type Workbook } from '@nexfluid/react/sheets'
@@ -53,13 +54,12 @@ function ListaParaElegir(props: { titulo: string; opciones: Opcion[]; elegir: (o
           Cerrar lista
         </NexButton>
       </div>
-      <NexInput
+      <Campo
         label="Filtrar"
         hideLabel
         placeholder="Filtrar (opcional)"
         density="compact"
         autoFocus
-        autoComplete="off"
         value={filtro}
         onChange={(e) => setFiltro(e.target.value)}
         onKeyDown={(e) => {
@@ -229,10 +229,11 @@ function EditorMargenes(props: { cerrar: () => void; listo: (texto: string) => v
     const cambio = Math.min(Math.max(acotar(v) - m[lado], -m[lado], m[otro] - maximo), maximo - m[lado], m[otro])
     setAjuste({ ...ajuste, margenes_mm: { ...m, [lado]: m[lado] + cambio, [otro]: m[otro] - cambio } })
   }
-  const campo = (lado: Lado, rotulo: string, pista: string) => (
+  const campo = (lado: Lado, rotulo: string, pista: string, autoFocus = false) => (
     <div className={`caja__margenes-${lado}`}>
-      <NexInput
+      <Campo
         label={rotulo}
+        autoFocus={autoFocus}
         description={pista}
         type="number"
         density="compact"
@@ -283,7 +284,7 @@ function EditorMargenes(props: { cerrar: () => void; listo: (texto: string) => v
         La etiqueta como sale de la impresora. Si sale cargada hacia un lado, sube el margen de ese lado y baja el del lado contrario. Leyendo los códigos, izquierda y derecha son arriba y abajo.
       </span>
       <div className="caja__margenes-cruz">
-        {campo('arriba', 'Arriba', '')}
+        {campo('arriba', 'Arriba', '', true)}
         {campo('izquierda', 'Izquierda', 'Arriba de los códigos')}
         <VistaEtiqueta ajuste={ajuste} alCorte={false} titulo="Las etiquetas intermedias" />
         {campo('derecha', 'Derecha', 'Abajo de los códigos')}
@@ -305,7 +306,7 @@ function EditorMargenes(props: { cerrar: () => void; listo: (texto: string) => v
       </div>
       <div className="caja__margenes-corte">
         <VistaEtiqueta ajuste={ajuste} alCorte titulo="La última de cada impresión (la que se corta)" />
-        <NexInput
+        <Campo
           label="Subir en la última etiqueta"
           description="Para que el corte del rollo no se coma el código. Las anteriores no se cortan."
           type="number"
@@ -387,7 +388,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       return
     }
     let vigente = true
-    const p = Number(precio.replace(',', '.'))
+    const p = leerNumero(precio)
     invoke<{ codigos: { codigo: string; producto: string; precio: number }[] }>('codigos_barras', { filtro: nombre }).then(
       (r) => {
         if (!vigente) return
@@ -434,6 +435,9 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     }
   }, [producto.nombre, precio])
   const [error, setError] = useState<string | null>(null)
+  // Lo que está mal en un campo se dice en él; `error` queda para lo demás (la lista, la impresora…).
+  const [errorCampo, setErrorCampo] = useState<{ campo: 'codigo' | 'piezas' | 'producto' | 'precio'; texto: string } | null>(null)
+  const errorDe = (campo: 'codigo' | 'piezas' | 'producto' | 'precio') => (errorCampo?.campo === campo ? errorCampo.texto : undefined)
   const [imprimiendo, setImprimiendo] = useState(false)
   // HISTORIAL: las impresiones pasadas, para volver a llenar la lista.
   const [historial, setHistorial] = useState<LoteImpreso[] | null>(null)
@@ -462,12 +466,14 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
       return lista
     })
     setHistorial(null)
+    requestAnimationFrame(() => refCodigo.current?.focus())
     setError(lote.codigos.some((c) => c.producto === null) ? 'Algún código ya no está registrado: escriba su producto y precio en la lista.' : null)
   }
   const [estado, setEstado] = useState<{ real: boolean; conectada: boolean } | null>(null)
   const refCodigo = useRef<HTMLInputElement>(null)
   const refPiezas = useRef<HTMLInputElement>(null)
   const refPrecio = useRef<HTMLInputElement>(null)
+  const refProducto = useRef<HTMLInputElement>(null)
   // La lista completa abierta (lupa de Código o de Producto).
   const [eligiendo, setEligiendo] = useState<{ que: 'codigo' | 'producto'; opciones: Opcion[] } | null>(null)
   const abrirLista = async (que: 'codigo' | 'producto') => {
@@ -529,21 +535,23 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
   // Agregar busca el código por su cuenta si hace falta (no exige Intro antes, como la v2).
   const agregar = async () => {
     const c = codigo.trim()
-    if (!c) return setError('Escriba o escanee el código.')
+    setErrorCampo(null)
+    if (!c) return setErrorCampo({ campo: 'codigo', texto: 'Escriba o escanee el código.' })
     let encontrado = buscado && buscado.codigo === c ? buscado : null
     if (!encontrado) {
       const r = await invoke<{ producto: string; precio: number } | null>('buscar_codigo', { codigo: c }).catch(() => null)
       encontrado = r ? { codigo: c, producto: r.producto, precio: r.precio } : { codigo: c, nuevo: true as const }
       setBuscado(encontrado)
     }
-    if ('nuevo' in encontrado && c.length > 6) return setError('El código debe tener como máximo 6 caracteres.')
-    const n = Number.parseInt(piezas, 10)
-    if (!(n >= 1 && n <= 99)) return setError('Las piezas deben ser un número entero entre 1 y 99.')
+    if ('nuevo' in encontrado && c.length > 6) return setErrorCampo({ campo: 'codigo', texto: 'El código debe tener como máximo 6 caracteres.' })
+    const n = leerCantidad(piezas)
+    if (!(n >= 1 && n <= 99)) return setErrorCampo({ campo: 'piezas', texto: 'Un número entero, de 1 a 99.' })
     let nuevo: Renglon
     if ('nuevo' in encontrado) {
-      if (!producto.nombre.trim()) return setError('Código nuevo: elija o escriba el producto.')
-      if (!precio.trim()) return setError('Código nuevo: escriba el precio de venta.')
-      nuevo = { codigo: c, producto: producto.nombre, productoId: producto.id, precio, piezas: n, registrado: false }
+      if (!producto.nombre.trim()) return setErrorCampo({ campo: 'producto', texto: 'Código nuevo: elija o escriba el producto.' })
+      const malPrecio = errorDePrecio(precio)
+      if (malPrecio) return setErrorCampo({ campo: 'precio', texto: malPrecio })
+      nuevo = { codigo: c, producto: producto.nombre, productoId: producto.id, precio: String(leerNumero(precio)), piezas: n, registrado: false }
     } else {
       nuevo = { codigo: c, producto: encontrado.producto, productoId: null, precio: String(encontrado.precio), piezas: n, registrado: true }
     }
@@ -602,20 +610,23 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
     const sh = wb.sheets[0]
     if (!sh) return
     const celda = (fila: number, col: number) => (sh.cells[cellKey(fila, col)]?.input ?? '').trim()
+    // Lo que no sirve no se guarda (la celda vuelve a como estaba) y se dice por qué.
+    const malas = refRenglones.current.some((r, i) => celda(i, 3) !== String(r.piezas) && !(leerCantidad(celda(i, 3)) >= 1 && leerCantidad(celda(i, 3)) <= 99))
+    const malPrecio = refRenglones.current.some((r, i) => !r.registrado && celda(i, 2) !== String(Number(r.precio)) && errorDePrecio(celda(i, 2)))
+    setError(malas ? 'Las piezas deben ser un número entero entre 1 y 99.' : malPrecio ? 'El precio debe ser un número mayor o igual a cero.' : null)
     setRenglones((rs) =>
       rs.map((r, i) => {
-        const n = Number.parseInt(celda(i, 3), 10)
-        const piezas = n >= 1 && n <= 99 && String(n) === celda(i, 3) ? n : r.piezas
+        const n = leerCantidad(celda(i, 3))
+        const piezas = n >= 1 && n <= 99 ? n : r.piezas
         if (r.registrado) return piezas === r.piezas ? r : { ...r, piezas }
         const nombre = celda(i, 1)
         const cambioNombre = nombre && sinAcentos(nombre) !== sinAcentos(formatearNombre(r.producto))
-        const precio = celda(i, 2)
-        const precioValido = precio !== '' && Number.isFinite(Number(precio.replace(',', '.'))) && Number(precio.replace(',', '.')) >= 0
+        const precio = leerNumero(celda(i, 2))
         return {
           ...r,
           piezas,
           ...(cambioNombre ? { producto: nombre.toLowerCase(), productoId: null } : {}),
-          ...(precioValido && Number(precio.replace(',', '.')) !== Number(r.precio) ? { precio: precio.replace(',', '.') } : {}),
+          ...(precio >= 0 && precio !== Number(r.precio) ? { precio: String(precio) } : {}),
         }
       }),
     )
@@ -691,8 +702,8 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
         Agregue cada código con su producto, su precio y cuántas piezas imprimir. Caben {PIEZAS_POR_ETIQUETA} piezas por etiqueta, aunque sean de códigos
         distintos.
       </p>
-      <div className="caja__imprimir-campos">
-        <NexCombobox
+      <div className="caja__imprimir-campos" data-fila-campos="">
+        <CampoConSugerencias
           ref={refCodigo}
           label="Código (máx. 6)"
           value={codigo}
@@ -704,40 +715,40 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           onValueChange={(v) => {
             setCodigo(v)
             setBuscado(null)
+            setErrorCampo(null)
           }}
           onOptionSelect={(o) => {
             setCodigo(o.label)
             void buscar(o.label)
           }}
-          onFocus={(e) => {
-            // El sugerido queda seleccionado: escribir encima lo reemplaza.
-            if (codigo && codigo === sugerido.current) e.currentTarget.select()
-          }}
+          error={errorDe('codigo')}
           onKeyDown={intro(() => void buscar(codigo))}
           trailing={lupa('codigo', 'Elegir de todos los códigos registrados')}
         />
-        <NexInput ref={refPiezas} label="Piezas" inputMode="numeric" autoComplete="off" value={piezas} onChange={(e) => setPiezas(e.target.value)} onKeyDown={intro(() => void agregar())} />
+        <Campo ref={refPiezas} label="Piezas" inputMode="numeric" value={piezas} error={errorDe('piezas')} onChange={(e) => (setPiezas(e.target.value), setErrorCampo(null))} onKeyDown={intro(() => void agregar())} />
         <div>
           {registrado ? (
-            <NexInput label="Producto" value={formatearNombre(registrado.producto)} disabled readOnly />
+            <Campo label="Producto" value={formatearNombre(registrado.producto)} disabled readOnly />
           ) : (
             <BuscadorProducto
               nombre={producto.nombre}
+              refCampo={refProducto}
+              error={errorDe('producto')}
               trailing={lupa('producto', 'Elegir de todo el catálogo')}
-              cambiar={(nombre, id) => setProducto({ nombre, id })}
+              cambiar={(nombre, id) => (setProducto({ nombre, id }), setErrorCampo(null))}
               alElegir={() => requestAnimationFrame(() => refPrecio.current?.focus())}
             />
           )}
         </div>
-        <NexInput
+        <Campo
           ref={refPrecio}
           label="Precio"
           inputMode="decimal"
           leading="$"
-          autoComplete="off"
           value={registrado ? registrado.precio.toFixed(2) : precio}
           disabled={!!registrado}
-          onChange={(e) => setPrecio(e.target.value)}
+          error={errorDe('precio')}
+          onChange={(e) => (setPrecio(e.target.value), setErrorCampo(null))}
           onKeyDown={intro(() => refPiezas.current?.select())}
         />
       </div>
@@ -745,7 +756,11 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
         <ListaParaElegir
           titulo={eligiendo.que === 'codigo' ? 'Códigos registrados' : 'Catálogo de productos'}
           opciones={eligiendo.opciones}
-          cerrar={() => setEligiendo(null)}
+          cerrar={() => {
+            const campo = eligiendo.que === 'codigo' ? refCodigo : refProducto
+            setEligiendo(null)
+            requestAnimationFrame(() => campo.current?.focus())
+          }}
           elegir={(o) => {
             setEligiendo(null)
             if (eligiendo.que === 'codigo') {
@@ -790,7 +805,7 @@ export function PanelImprimirCodigos(props: { cerrar: () => void; listo: (texto:
           </NexButton>
         </span>
       </div>
-      {margenes && <EditorMargenes cerrar={() => setMargenes(false)} listo={props.listo} />}
+      {margenes && <EditorMargenes cerrar={() => (setMargenes(false), requestAnimationFrame(() => refCodigo.current?.focus()))} listo={props.listo} />}
       {historial && (
         <div className="caja__elegir">
           <strong>Impresiones anteriores</strong>

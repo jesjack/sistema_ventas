@@ -932,6 +932,27 @@ body,
 .caja__entrada--hoja > :not(:first-child) {
   margin-inline-start: calc(var(--nx-edge, 1px) * -1);
 }
+/* El error de un campo de captura flota bajo él (sobre la hoja): en su lugar normal separaría los
+   campos de la hoja. */
+.caja__entrada--hoja > .nx-field {
+  position: relative;
+}
+.caja__entrada--hoja .nx-field__error {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline-start: 0;
+  z-index: 3;
+  width: max-content;
+  max-width: 260px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--nx-danger);
+  border-radius: 8px;
+  background: var(--nx-surface-raised);
+}
+.caja__entrada--hoja > :last-child .nx-field__error {
+  inset-inline: auto 0;
+}
 /* El campo con el foco (o el puntero) va encima de sus vecinos y de la hoja: su anillo se ve entero. */
 .caja__entrada--hoja .nx-input:is(:hover, :focus-within) {
   position: relative;

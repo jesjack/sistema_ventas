@@ -73,8 +73,23 @@ export function totalDelCarrito(carrito: readonly FilaCarrito[]): number {
 const formato = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })
 export const dinero = (n: number) => formato.format(n)
 
-/** Lee "12", "12.5" o "12,50" como número; devuelve NaN si no es un número. */
+/**
+ * Lee un monto igual que `leer_monto` del núcleo (cambiar los dos a la vez): "12", "12.5", "12,50",
+ * "$12", "1,500" (mil quinientos) o "1,234.50"; NaN si no es un número.
+ */
 export function leerNumero(texto: string): number {
-  const limpio = texto.trim().replace(',', '.').replace(/^\$/, '')
-  return limpio === '' ? NaN : Number(limpio)
+  let limpio = texto.replace(/\s/g, '').replace(/^([-+]?)\$/, '$1')
+  const coma = limpio.lastIndexOf(',')
+  const punto = limpio.lastIndexOf('.')
+  if (coma >= 0 && punto >= 0) limpio = coma > punto ? limpio.replace(/\./g, '').replace(/,/g, '.') : limpio.replace(/,/g, '')
+  else if (coma >= 0) limpio = /^[-+]?[1-9]\d{0,2}(,\d{3})+$/.test(limpio) ? limpio.replace(/,/g, '') : limpio.replace(/,/g, '.')
+  return /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(limpio) ? Number(limpio) : NaN
+}
+
+/** Qué tiene de malo un precio de venta escrito (como `leer_precio` en Rust), o null. */
+export function errorDePrecio(texto: string): string | null {
+  if (!texto.trim()) return 'Escribe el precio de venta.'
+  const valor = leerNumero(texto)
+  if (Number.isNaN(valor)) return 'Escribe solo números y, si hace falta, punto decimal.'
+  return valor < 0 ? 'El precio debe ser mayor o igual a cero.' : null
 }

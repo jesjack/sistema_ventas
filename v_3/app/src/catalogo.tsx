@@ -5,7 +5,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { NexButton, NexCheckbox, NexInput, NexSegmented } from '@nexfluid/react'
+import { NexButton, NexCheckbox, NexSegmented } from '@nexfluid/react'
+import { Campo } from './campos.tsx'
 
 interface ProductoCatalogo {
   id: number
@@ -85,6 +86,7 @@ export function PanelCatalogo(props: { cerrar: () => void }) {
   const [nombre, setNombre] = useState('')
   const [recordar, setRecordar] = useState(true)
   const [aviso, setAviso] = useState<{ texto: string; unir?: { origen: number; destino: number; nombre: string } } | null>(null)
+  const [errorNombre, setErrorNombre] = useState<string | null>(null)
   const refNombre = useRef<HTMLInputElement>(null)
 
   const leer = async () => {
@@ -112,6 +114,7 @@ export function PanelCatalogo(props: { cerrar: () => void }) {
     setElegido(p)
     setNombre(p ? formatearNombre(p.nombre) : '')
     setAviso(null)
+    setErrorNombre(null)
   }
   const despues = async (cambio: Cambio, hecho: string, origen: number | null) => {
     if (cambio.resultado === 'YaExiste') {
@@ -126,7 +129,7 @@ export function PanelCatalogo(props: { cerrar: () => void }) {
     setAviso({ texto: hecho })
   }
   const agregar = async () => {
-    if (!nombre.trim()) return setAviso({ texto: 'Escribe un nombre de producto.' })
+    if (!nombre.trim()) return setErrorNombre('Escribe un nombre de producto.')
     try {
       await despues(await invoke<Cambio>('agregar_producto', { nombre }), 'Producto agregado.', null)
     } catch (e) {
@@ -134,7 +137,7 @@ export function PanelCatalogo(props: { cerrar: () => void }) {
     }
   }
   const renombrar = async (id: number, nuevo: string, conRecordar: boolean) => {
-    if (!nuevo.trim()) return setAviso({ texto: 'Escribe el nuevo nombre del producto.' })
+    if (!nuevo.trim()) return setErrorNombre('Escribe el nuevo nombre del producto.')
     try {
       await despues(await invoke<Cambio>('renombrar_producto', { id, nombre: nuevo, recordar: conRecordar }), 'Producto actualizado.', id)
     } catch (e) {
@@ -183,7 +186,7 @@ export function PanelCatalogo(props: { cerrar: () => void }) {
 
       {vista === 'productos' ? (
         <>
-          <NexInput label="Buscar" hideLabel placeholder="Buscar en el catálogo" autoComplete="off" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
+          <Campo label="Buscar" hideLabel placeholder="Buscar en el catálogo" value={filtro} onChange={(e) => setFiltro(e.target.value)} />
           <ul className="caja__catalogo-lista" role="listbox" aria-label="Productos">
             {visibles.map((p) => (
               <li
@@ -199,15 +202,17 @@ export function PanelCatalogo(props: { cerrar: () => void }) {
             ))}
             {visibles.length === 0 && <li className="caja__nota">{productos.length ? 'Ningún producto coincide.' : 'Catálogo vacío. Agrega tu primer producto.'}</li>}
           </ul>
-          <NexInput
+          <Campo
             ref={refNombre}
+            alEnfocar="final"
+            error={errorNombre ?? undefined}
             label={elegido ? `Nombre de «${formatearNombre(elegido.nombre)}»` : 'Producto nuevo'}
             description={elegido ? 'Intro guarda el cambio · clic en el producto de nuevo para soltarlo' : 'Intro lo agrega al catálogo'}
-            autoComplete="off"
             value={nombre}
             onChange={(e) => {
               setNombre(e.target.value)
               setAviso(null)
+              setErrorNombre(null)
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {

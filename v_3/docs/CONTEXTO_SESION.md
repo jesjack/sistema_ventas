@@ -698,7 +698,7 @@ empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja
   V ventas, T corte, P catálogo, B códigos de barras, I imprimir, M cámaras. Hacen clic en el botón
   (`data-atajo`): solo si está a la vista y habilitado, nunca con un modal o menú abierto; AltGr no
   cuenta. El atajo se ve en la esquina inferior derecha de cada botón (`.caja__atajo`).
-- **Teclado en la captura y la hoja (2026-12-23, sin publicar).** Producto, Precio y Cantidad
+- **Teclado en la captura y la hoja (2026-12-23, 3.0.0-beta.12).** Producto, Precio y Cantidad
   seleccionan su texto al enfocarse (`seleccionarAlEnfocar`; WebKit devuelve el cursor a donde estaba
   unos ms después del foco, por eso vigila `selectionchange` hasta la primera tecla o clic, ≤ 250 ms;
   el primer clic solo enfoca: `enfocarSinCursor`). ← / → pasan al campo de al lado si el cursor está
@@ -706,3 +706,17 @@ empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja
   cantidad, siguiente fila… y tras la última cantidad (o Mayús+Tab antes de la primera fila) sale al
   siguiente elemento enfocable de la página (`salir` en `carritoHoja.tsx`): ya no atrapa el foco.
   **Alt + Inicio** vuelve al Carrito desde cualquier pantalla (foco en Producto); se ve en la pestaña.
+- **Las mismas reglas en todos los campos (2026-12-24, 3.0.0-beta.13).** Todas las pantallas
+  usan `Campo` y `CampoConSugerencias` (`src/campos.tsx`), no `NexInput`/`NexCombobox`; la lógica está en
+  `src/foco.ts`: seleccionar todo al enfocar (también Recibido; Carpeta y el nombre del catálogo dejan el
+  cursor al final con `alEnfocar="final"`), el primer clic solo enfoca, ← / → entre campos del mismo
+  renglón dentro de `data-fila-campos` (captura, corte, imprimir códigos) y el error en el propio campo,
+  que se quita al escribir. El usuario **descartó** dos reglas: Intro siempre avanza y llevar el foco al
+  campo con error (queda lo que ya había). **Modales:** `autoFocus` pone también `data-nx-autofocus` (sin él
+  NexMorph se quedaba el foco: pasaba en Abrir caja con código); al cancelar, el foco vuelve a donde se
+  estaba en la venta (`regresarFoco`), y al terminar, a Producto. Un código de caja incorrecto ya no cierra
+  su modal. **Hojas:** Tab sale de todas (`soltarTabDeLasHojas`); la del carrito tiene su recorrido
+  (`data-tab-propio`). **Montos:** `1,500` es mil quinientos y se acepta `$`, igual en `leerNumero`
+  (`carrito.ts`) y `leer_monto` (núcleo): cambiar los dos a la vez. Difiere de la v2, que lee 1.5.
+  **Cantidades:** solo enteros (`2.5` o `2x` avisan). Probado en WebKitGTK sin ventana con el backend
+  simulado y teclas reales (xdotool); falta la app real, y Exportar clip no se probó.

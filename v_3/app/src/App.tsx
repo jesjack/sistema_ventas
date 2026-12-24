@@ -1,8 +1,8 @@
-import { useCallback, useEffect, type CSSProperties, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { useCallback, useEffect, type CSSProperties, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { NexBadge, NexButton, type NexMenuItem, NexCheckbox, NexCombobox, NexDatePicker, NexInput, NexMorph, NexProvider, NexSegmented, NexSelect, NexToaster, dismissNexToast, nexToast, toIsoDate, NEX_CURSORS } from '@nexfluid/react'
+import { NexBadge, NexButton, type NexMenuItem, NexCheckbox, NexDatePicker, NexMorph, NexProvider, NexSegmented, NexSelect, NexToaster, nexToast, toIsoDate, NEX_CURSORS } from '@nexfluid/react'
 import { NexSheets, cellKey, type Workbook } from '@nexfluid/react/sheets'
 import { ALTO_FILA_HOJA, CARRIL_HOJA, FORMATOS_CARRITO, ID_HOJA_CARRITO, FORMATOS_VENTAS, IDIOMA_HOJAS, altoHojaCarrito, filasVentasQueCaben, altoHojaVentas, anchosCarrito, anchosVentas, libroDeCarrito, libroDeVentas, medidorDeTexto, type LineaVenta } from './hojas.ts'
 import { useAltoDisponible, useMarcoHoja } from './marcoHoja.ts'
@@ -18,6 +18,8 @@ import { ANTES_DE_LA_APERTURA_MS, TablaAperturas, momentoDe, type Apertura } fro
 import { PanelImprimirCodigos, destinoEscaneo } from './imprimirCodigos.tsx'
 import type { NexCorner, NexMotion, NexRadius } from '@nexfluid/react'
 import { agregarAlCarrito, cambiarCantidad, cambiarFilas, dinero, leerCantidad, leerNumero, totalDelCarrito, type FilaCarrito } from './carrito.ts'
+import { Campo, CampoConSugerencias } from './campos.tsx'
+import { soltarTabDeLasHojas } from './foco.ts'
 import { DetectorEscaner, type Escaneo } from './escaner.ts'
 import { iniciarDepuracionGota } from './depurarGota.ts'
 import { medirConsulta, medirTecla, Serie, type Resumen } from './medicion.ts'
@@ -122,75 +124,6 @@ interface ProductoConPrecio {
   precio: number
 }
 
-/**
- * Al enfocar con la etiqueta (o por código) el navegador deja el cursor al principio del texto.
- * Si quedó ahí, se lleva al final. Un clic sobre el texto coloca el cursor después del foco, así
- * que lo respeta; y si el navegador seleccionó todo (Tab), tampoco se toca.
- */
-function cursorAlFinal(e: FocusEvent<HTMLInputElement>) {
-  const campo = e.currentTarget
-  if (campo.value && campo.selectionStart === 0 && campo.selectionEnd === 0) {
-    campo.setSelectionRange(campo.value.length, campo.value.length)
-  }
-}
-
-/**
- * Campos de captura (Producto, Precio, Cantidad): al enfocarlos se selecciona lo escrito y teclear lo
- * reemplaza. Con un clic, el navegador pondría el cursor donde se hizo clic (al bajar o al soltar el
- * botón) y quitaría la selección: el primer clic solo enfoca. WebKit además devuelve el cursor a
- * donde estaba unos milisegundos después del foco (y el borde del campo de NexFluid lo pone al
- * final): mientras no se toque una tecla ni el ratón (y a lo más 250 ms), se vuelve a seleccionar.
- */
-function seleccionarAlEnfocar(e: FocusEvent<HTMLInputElement>) {
-  const campo = e.currentTarget
-  const valor = campo.value
-  campo.select()
-  if (!valor) return
-  const vigilar = () => {
-    if (document.activeElement !== campo || campo.value !== valor) return soltar()
-    if (campo.selectionStart === campo.selectionEnd) campo.select()
-  }
-  const soltar = () => {
-    clearTimeout(plazo)
-    document.removeEventListener('selectionchange', vigilar)
-    campo.removeEventListener('keydown', soltar)
-    campo.removeEventListener('mousedown', soltar)
-    campo.removeEventListener('blur', soltar)
-  }
-  const plazo = setTimeout(soltar, 250)
-  document.addEventListener('selectionchange', vigilar)
-  campo.addEventListener('keydown', soltar)
-  campo.addEventListener('mousedown', soltar)
-  campo.addEventListener('blur', soltar)
-}
-function enfocarSinCursor(e: ReactMouseEvent<HTMLInputElement>) {
-  const campo = e.currentTarget
-  if (e.button !== 0 || document.activeElement === campo) return
-  e.preventDefault()
-  campo.focus()
-}
-/**
- * ← y → pasan al campo de al lado (dentro del mismo `.caja__entrada`) si el cursor ya está en ese
- * borde o el campo está vacío. Con texto seleccionado, la flecha primero quita la selección (como
- * siempre). Devuelve si se movió.
- */
-function flechaEntreCampos(e: ReactKeyboardEvent<HTMLInputElement>): boolean {
-  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false
-  const campo = e.currentTarget
-  const campos = Array.from(campo.closest('.caja__entrada')?.querySelectorAll<HTMLInputElement>('input:not([disabled])') ?? [])
-  const i = campos.indexOf(campo)
-  const adelante = e.key === 'ArrowRight'
-  const otro = campos[adelante ? i + 1 : i - 1]
-  if (i < 0 || !otro) return false
-  const largo = campo.value.length
-  const { selectionStart: desde, selectionEnd: hasta } = campo
-  const enBorde = largo === 0 || (desde === hasta && desde === (adelante ? largo : 0))
-  if (!enBorde) return false
-  e.preventDefault()
-  otro.focus()
-  return true
-}
-
 type VersionNueva = { version: string; notas: string; fecha: string }
 type EstadoActualizacion =
   | { paso: 'quieto' | 'buscando' }
@@ -230,9 +163,7 @@ const ATAJOS: Record<string, string> = {
 }
 /** Cada cuánto busca el desarrollador una versión nueva en segundo plano (GitHub: 60 consultas/h). */
 const BUSCAR_ACTUALIZACION_MS = 20 * 60 * 1000
-type Aviso = { tono: 'success' | 'warning' | 'danger' | 'neutral'; texto: string; id?: string }
-/** Los avisos del formulario de captura se reemplazan entre sí y se quitan al agregar al carrito. */
-const AVISO_FORMULARIO = 'caja-formulario'
+type Aviso = { tono: 'success' | 'warning' | 'danger' | 'neutral'; texto: string }
 
 const TEMAS = ['editorial-light', 'editorial-dark', 'pulse-light', 'pulse-dark', 'monochrome-ink', 'chromatic-fluid']
 const MOVIMIENTOS: NexMotion[] = ['none', 'subtle', 'fluid', 'elastic']
@@ -391,11 +322,15 @@ export default function App() {
   const [irCamaras, setIrCamaras] = useState<number | null>(null)
   // Los avisos son notificaciones de NexFluid (NexToaster, abajo a la izquierda): las de éxito se van
   // solas, las advertencias duran más y los errores se quedan hasta cerrarlos.
-  const setAviso = useCallback((a: Aviso | null) => {
-    if (!a) return dismissNexToast(AVISO_FORMULARIO)
-    nexToast({ id: a.id, tone: a.tono, title: a.texto })
+  const setAviso = useCallback((a: Aviso) => {
+    nexToast({ tone: a.tono, title: a.texto })
   }, [])
   const [cobro, setCobro] = useState<string | null>(null)
+  // Lo que está mal en un campo se dice en el campo mismo y se quita al corregirlo.
+  const [errorCobro, setErrorCobro] = useState<string | null>(null)
+  const [errorCodigo, setErrorCodigo] = useState<string | null>(null)
+  const [errorCaptura, setErrorCaptura] = useState<{ campo: 'producto' | 'precio' | 'cantidad'; texto: string } | null>(null)
+  const errorDe = (campo: 'producto' | 'precio' | 'cantidad') => (errorCaptura?.campo === campo ? errorCaptura.texto : undefined)
   // Apertura del cajón y código de autorización (D21, D23).
   const [estadoCaja, setEstadoCaja] = useState<EstadoCaja | null>(null)
   const [pruebaFrente, setPruebaFrente] = useState<string | null>(null)
@@ -531,6 +466,21 @@ export default function App() {
   }, [producto])
 
   const enfocarProducto = () => requestAnimationFrame(() => refProducto.current?.focus())
+  // Al cerrar un modal sin terminar, el foco vuelve a donde se estaba en la venta (un campo de captura o
+  // la hoja del carrito); si no se estaba en ninguno, a Producto.
+  const ultimoFoco = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const recordar = (e: globalThis.FocusEvent) => {
+      const el = e.target instanceof HTMLElement ? e.target : null
+      if (el?.closest('.caja__entrada--hoja')) ultimoFoco.current = el
+      else if (el?.closest('[data-tab-propio]')) ultimoFoco.current = el.closest<HTMLElement>('.nx-sheet__viewport')
+    }
+    document.addEventListener('focusin', recordar)
+    return () => document.removeEventListener('focusin', recordar)
+  }, [])
+  const regresarFoco = () =>
+    requestAnimationFrame(() => (ultimoFoco.current?.isConnected ? ultimoFoco.current : refProducto.current)?.focus())
+  useEffect(() => soltarTabDeLasHojas(), [])
 
   const leerBotones = useCallback(() => {
     invoke<Boton[]>('botones').then(setBotones, () => setBotones([]))
@@ -562,7 +512,13 @@ export default function App() {
     } catch (e) {
       if (String(e) === 'PIDE_CODIGO') {
         setPideCodigo('')
+        setErrorCodigo(null)
         requestAnimationFrame(() => refCodigo.current?.focus())
+        return
+      }
+      // El código escrito no sirve (`ErrorCaja`): se dice en el campo y se puede escribir otro.
+      if (codigo && ['El código no es correcto.', 'Ese código ya se usó: cada código sirve una sola vez.'].includes(String(e))) {
+        setErrorCodigo(String(e))
         return
       }
       setAviso({ tono: 'warning', texto: String(e) })
@@ -590,7 +546,7 @@ export default function App() {
   }
   const cerrarCodigos = () => {
     setVerCodigos(false)
-    enfocarProducto()
+    regresarFoco()
   }
   const agregarCodigo = async () => {
     try {
@@ -617,6 +573,7 @@ export default function App() {
     setProducto('')
     setPrecio('')
     setCantidad('1')
+    setErrorCaptura(null)
   }
 
   const agregar = (nombre: string, valorPrecio: number, valorCantidad: number) => {
@@ -725,30 +682,30 @@ export default function App() {
   const intentarAgregar = () => {
     const nombre = producto.trim()
     const valorPrecio = leerNumero(precio)
-    const valorCantidad = Number.parseInt(cantidad, 10)
+    const valorCantidad = leerCantidad(cantidad)
     if (!nombre) {
-      setAviso({ tono: 'warning', texto: 'Falta el producto.', id: AVISO_FORMULARIO })
+      setErrorCaptura({ campo: 'producto', texto: 'Falta el producto.' })
       enfocarProducto()
       return
     }
     // Como la v2 y el núcleo: cualquier número distinto de cero (también negativo).
     if (!Number.isFinite(valorPrecio) || valorPrecio === 0) {
-      setAviso({ tono: 'warning', texto: 'Falta el precio, o no es un número.', id: AVISO_FORMULARIO })
+      setErrorCaptura({ campo: 'precio', texto: precio.trim() ? 'Escribe un número distinto de cero.' : 'Falta el precio.' })
       refPrecio.current?.focus()
       return
     }
     if (!(valorCantidad > 0)) {
-      setAviso({ tono: 'warning', texto: 'La cantidad debe ser un número mayor que cero.', id: AVISO_FORMULARIO })
+      setErrorCaptura({ campo: 'cantidad', texto: 'Escribe un número entero, de 1 en adelante.' })
       return
     }
     agregar(nombre, valorPrecio, valorCantidad)
-    setAviso(null)
     limpiarEntrada()
     enfocarProducto()
   }
 
   const abrirCobro = () => {
     setConfirmarExacto(null)
+    setErrorCobro(null)
     setCobro('')
     requestAnimationFrame(() => refRecibido.current?.focus())
   }
@@ -782,7 +739,9 @@ export default function App() {
       leerEstadoCaja()
       enfocarProducto()
     } catch (e) {
-      setAviso({ tono: 'warning', texto: String(e) })
+      // Los errores del monto (`ErrorCobro` del núcleo) van en Recibido; los demás, como aviso.
+      if (String(e).startsWith('El monto')) setErrorCobro(String(e))
+      else setAviso({ tono: 'warning', texto: String(e) })
       requestAnimationFrame(() => refRecibido.current?.select())
     } finally {
       setCobrando(false)
@@ -883,7 +842,6 @@ export default function App() {
 
   // Solo llegan las teclas que NexCombobox no usó: Intro con la lista cerrada.
   const teclaProducto = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (flechaEntreCampos(e)) return
     if (e.key === 'Enter') {
       e.preventDefault()
       if (producto.trim()) refPrecio.current?.focus()
@@ -951,7 +909,6 @@ export default function App() {
   }, [])
 
   const teclaAgregar = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (flechaEntreCampos(e)) return
     if (e.key === 'Enter') {
       e.preventDefault()
       if (e.repeat) return
@@ -990,8 +947,9 @@ export default function App() {
   }
   const cerrarCobro = () => {
     setCobro(null)
+    setErrorCobro(null)
     setConfirmarExacto(null)
-    enfocarProducto()
+    regresarFoco()
   }
 
   const hoy = toIsoDate(new Date())
@@ -1024,7 +982,7 @@ export default function App() {
   }
   const cerrarCorte = () => {
     setCorte(null)
-    enfocarProducto()
+    regresarFoco()
   }
   // Paso 1 → 2: se revisa lo escrito (mismos textos que la v2) y se pide confirmar.
   const pedirConfirmacionCorte = () => {
@@ -1047,7 +1005,7 @@ export default function App() {
   const corteHoy = estadoCaja?.corte_de_hoy ?? null
   const cerrarVerificacion = () => {
     setVerificando(null)
-    enfocarProducto()
+    regresarFoco()
   }
   const guardarVerificacion = async (contado: string) => {
     if (!corteHoy || !verificando) return
@@ -1081,7 +1039,7 @@ export default function App() {
                     </p>
                     {verificando?.noCuadra ? (
                       <>
-                        <NexInput
+                        <Campo
                           ref={refContado}
                           label="¿Cuánto dinero hay en la caja?"
                           description={
@@ -1096,7 +1054,6 @@ export default function App() {
                           error={verificando.error ?? undefined}
                           inputMode="decimal"
                           leading="$"
-                          autoComplete="off"
                           value={verificando.contado}
                           onChange={(e) => setVerificando({ ...verificando, contado: e.target.value, error: null })}
                           onKeyDown={(e) => {
@@ -1274,7 +1231,7 @@ export default function App() {
                       panel o en un botón, Intro también cobra. */}
                   <div className="caja__cobro" onKeyDown={teclaCobro}>
                     <p className="caja__cobro-total">Cobrar {dinero(total)}</p>
-                    <NexInput
+                    <Campo
                       ref={refRecibido}
                       label="Recibido"
                       description="Intro sin escribir nada = pago exacto · F4 sin ticket · F6 tarjeta · Escape cancela"
@@ -1282,12 +1239,12 @@ export default function App() {
                       leading="$"
                       value={cobro ?? ''}
                       data-nx-autofocus=""
-                      autoComplete="off"
                       onChange={(e) => {
                         setCobro(e.target.value)
+                        setErrorCobro(null)
                         setConfirmarExacto(null)
                       }}
-                      onFocus={cursorAlFinal}
+                      error={errorCobro ?? undefined}
                     />
                     <p className="caja__cambio">
                       Cambio: <strong>{recibido >= total ? dinero(recibido - total) : '—'}</strong>
@@ -1324,14 +1281,15 @@ export default function App() {
                 <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   <div className="caja__cobro">
                     <p className="caja__cobro-total">Abrir caja con código</p>
-                    <NexInput
+                    <Campo
                       ref={refCodigo}
+                      autoFocus
                       label="Código de autorización"
                       description="Lo da quien tiene permiso para abrir la caja. Sirve una sola vez · Escape cancela"
                       type="password"
-                      autoComplete="off"
                       value={pideCodigo ?? ''}
-                      onChange={(e) => setPideCodigo(e.target.value)}
+                      error={errorCodigo ?? undefined}
+                      onChange={(e) => (setPideCodigo(e.target.value), setErrorCodigo(null))}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault()
@@ -1343,7 +1301,7 @@ export default function App() {
                       <NexButton appearance="filled" onClick={() => void abrirCaja(pideCodigo ?? '')}>
                         Abrir caja (Intro)
                       </NexButton>
-                      <NexButton appearance="ghost" onClick={() => (setPideCodigo(null), enfocarProducto())}>Cancelar</NexButton>
+                      <NexButton appearance="ghost" onClick={() => (setPideCodigo(null), regresarFoco())}>Cancelar</NexButton>
                     </div>
                   </div>
                 </NexProvider>
@@ -1354,13 +1312,14 @@ export default function App() {
   const celdasCorte = denominaciones.map((d, i) => {
     const n = piezas(corte?.cantidades[i] ?? '')
     return (
-      <NexInput
+      <Campo
         key={i}
         ref={i === 0 ? refPrimeraPieza : undefined}
+        autoFocus={i === 0}
         label={d.tipo === 'MONEDA' ? 'Monedas (pesos)' : `Billetes de ${d.texto}`}
-        description={n === null ? '¿?' : n ? `= ${dinero(d.valor * n)}` : '\u00a0'}
+        description={n === null ? undefined : n ? `= ${dinero(d.valor * n)}` : '\u00a0'}
+        error={n === null ? 'Solo números enteros' : undefined}
         inputMode="numeric"
-        autoComplete="off"
         value={corte?.cantidades[i] ?? ''}
         disabled={corte?.confirmar}
         onChange={(e) =>
@@ -1385,7 +1344,7 @@ export default function App() {
                       Escriba cuántos billetes de cada uno se quedan en la caja como cambio, y cuánto suman las monedas en pesos.
                       Lo que no haya, déjelo vacío. Intro sigue.
                     </p>
-                    <div className="caja__corte">{celdasCorte}</div>
+                    <div className="caja__corte" data-fila-campos="">{celdasCorte}</div>
                     <p className="caja__corte-total">Total de cambio: {dinero(totalCorte)}</p>
                     {corte?.error && (
                       <p className="caja__aviso caja__aviso--danger" role="alert">
@@ -1469,20 +1428,20 @@ export default function App() {
       )
     if (b.accion === 'abrir_caja')
       return (
-        <NexMorph key={b.id} open={pideCodigo !== null} onOpenChange={(abierto) => !abierto && (setPideCodigo(null), enfocarProducto())}>
+        <NexMorph key={b.id} open={pideCodigo !== null} onOpenChange={(abierto) => !abierto && (setPideCodigo(null), regresarFoco())}>
           <NexMorph.Source>{boton}</NexMorph.Source>
           {modalCodigo}
         </NexMorph>
       )
     if (b.accion === 'imprimir_varios_codigos' || b.accion === 'imprimir_codigo_de_barras')
       return (
-        <NexMorph key={b.id} open={verImprimir} onOpenChange={(abierto) => !abierto && (setVerImprimir(false), enfocarProducto())}>
+        <NexMorph key={b.id} open={verImprimir} onOpenChange={(abierto) => !abierto && (setVerImprimir(false), regresarFoco())}>
           <NexMorph.Source>{boton}</NexMorph.Source>
           <NexMorph.Target label="Imprimir códigos" className="caja__modal" size="content" panelStyle={{ width: 'min(640px, calc(100vw - 32px))' }}>
             <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
               {verImprimir && (
                 <PanelImprimirCodigos
-                  cerrar={() => (setVerImprimir(false), enfocarProducto())}
+                  cerrar={() => (setVerImprimir(false), regresarFoco())}
                   listo={(texto) => {
                     setVerImprimir(false)
                     setAviso({ tono: 'success', texto: `Impresas: ${texto}` })
@@ -1496,22 +1455,22 @@ export default function App() {
       )
     if (b.accion === 'autocompletado')
       return (
-        <NexMorph key={b.id} open={verCatalogo} onOpenChange={(abierto) => !abierto && (setVerCatalogo(false), enfocarProducto())}>
+        <NexMorph key={b.id} open={verCatalogo} onOpenChange={(abierto) => !abierto && (setVerCatalogo(false), regresarFoco())}>
           <NexMorph.Source>{boton}</NexMorph.Source>
           <NexMorph.Target label="Catálogo" className="caja__modal" size="content" panelStyle={{ width: 'min(720px, calc(100vw - 32px))' }}>
             <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
-              <PanelCatalogo cerrar={() => (setVerCatalogo(false), enfocarProducto())} />
+              <PanelCatalogo cerrar={() => (setVerCatalogo(false), regresarFoco())} />
             </NexProvider>
           </NexMorph.Target>
         </NexMorph>
       )
     if (b.accion === 'ver_codigos_de_barras')
       return (
-        <NexMorph key={b.id} open={verCodigosBarras} onOpenChange={(abierto) => !abierto && (setVerCodigosBarras(false), enfocarProducto())}>
+        <NexMorph key={b.id} open={verCodigosBarras} onOpenChange={(abierto) => !abierto && (setVerCodigosBarras(false), regresarFoco())}>
           <NexMorph.Source>{boton}</NexMorph.Source>
           <NexMorph.Target label="Códigos de barras" className="caja__modal" size="content" panelStyle={{ width: 'min(760px, calc(100vw - 32px))' }}>
             <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
-              <PanelCodigos puedeEditar={editaCodigos} cerrar={() => (setVerCodigosBarras(false), enfocarProducto())} />
+              <PanelCodigos puedeEditar={editaCodigos} cerrar={() => (setVerCodigosBarras(false), regresarFoco())} />
             </NexProvider>
           </NexMorph.Target>
         </NexMorph>
@@ -1639,8 +1598,8 @@ export default function App() {
           {vista === 'carrito' && (
             <>
               {/* Pegados encima del carrito, en una sola pieza con la hoja (como LIMPIAR y COBRAR abajo). */}
-              <div className="caja__entrada caja__entrada--hoja" style={columnasEntrada}>
-                <NexCombobox
+              <div className="caja__entrada caja__entrada--hoja" data-fila-campos="" style={columnasEntrada}>
+                <CampoConSugerencias
                   ref={refProducto}
                   label="Producto"
                   value={producto}
@@ -1648,38 +1607,34 @@ export default function App() {
                   filter={false}
                   tabSelects
                   autoFocus
-                  onValueChange={setProducto}
+                  error={errorDe('producto')}
+                  onValueChange={(v) => (setProducto(v), setErrorCaptura(null))}
                   onOptionSelect={() => requestAnimationFrame(() => refPrecio.current?.focus())}
                   onKeyDown={teclaProducto}
-                  onFocus={seleccionarAlEnfocar}
-                  onMouseDown={enfocarSinCursor}
                 />
-                <NexInput
+                <Campo
                   ref={refPrecio}
                   label="Precio"
                   inputMode="decimal"
                   value={precio}
                   leading="$"
-                  autoComplete="off"
-                  onChange={(e) => setPrecio(e.target.value)}
+                  error={errorDe('precio')}
+                  onChange={(e) => (setPrecio(e.target.value), setErrorCaptura(null))}
                   onKeyDown={teclaAgregar}
-                  onFocus={seleccionarAlEnfocar}
-                  onMouseDown={enfocarSinCursor}
                 />
-                <NexInput
+                <Campo
                   label="Cantidad"
                   inputMode="numeric"
                   value={cantidad}
-                  autoComplete="off"
-                  onChange={(e) => setCantidad(e.target.value)}
+                  error={errorDe('cantidad')}
+                  onChange={(e) => (setCantidad(e.target.value), setErrorCaptura(null))}
                   onKeyDown={teclaAgregar}
-                  onFocus={seleccionarAlEnfocar}
-                  onMouseDown={enfocarSinCursor}
                 />
               </div>
 
               <div
                 ref={refHoja}
+                data-tab-propio=""
                 className={['caja__marco-hoja', !carrito.length && 'caja__marco-hoja--vacio', botonesHoja.length > 0 && 'caja__marco-hoja--con-acciones'].filter(Boolean).join(' ')}
               >
                 <NexSheets
@@ -2041,14 +1996,14 @@ export default function App() {
           {botonesColumna.map((b) => botonDe(b))}
           {botones.length === 0 && <p className="caja__nota">Este usuario no tiene botones asignados.</p>}
           {/* Código escaneado que no estaba registrado: producto y precio (como la v2). */}
-          <NexMorph open={registroCodigo !== null} onOpenChange={(abierto) => !abierto && (setRegistroCodigo(null), enfocarProducto())}>
+          <NexMorph open={registroCodigo !== null} onOpenChange={(abierto) => !abierto && (setRegistroCodigo(null), regresarFoco())}>
             {registroCodigo !== null && (
               <NexMorph.Target label="Registrar código" className="caja__modal" size="content" panelStyle={ESTILO_MODAL}>
                 <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
                   <PanelRegistro
                     key={registroCodigo}
                     codigo={registroCodigo}
-                    cancelar={() => (setRegistroCodigo(null), enfocarProducto())}
+                    cancelar={() => (setRegistroCodigo(null), regresarFoco())}
                     registrado={(c) => {
                       setRegistroCodigo(null)
                       setCarrito((actual) => agregarAlCarrito(actual, c.producto, c.precio, 1, c.codigo) ?? actual)
@@ -2071,13 +2026,11 @@ export default function App() {
                       <strong>{carrito[precioFila.fila]!.producto}</strong>: solo cambia en este carrito (no en el código de barras ni en
                       el catálogo).
                     </p>
-                    <NexInput
+                    <Campo
                       label="Precio"
                       inputMode="decimal"
                       leading="$"
-                      autoComplete="off"
                       autoFocus
-                      onFocus={(e) => e.currentTarget.select()}
                       value={precioFila.texto}
                       error={precioFila.error ?? undefined}
                       onChange={(e) => setPrecioFila({ ...precioFila, texto: e.target.value, error: null })}
@@ -2133,7 +2086,7 @@ export default function App() {
             </NexMorph>
           )}
           {!tieneBoton('abrir_caja') && (
-            <NexMorph open={pideCodigo !== null} onOpenChange={(abierto) => !abierto && (setPideCodigo(null), enfocarProducto())}>
+            <NexMorph open={pideCodigo !== null} onOpenChange={(abierto) => !abierto && (setPideCodigo(null), regresarFoco())}>
               {modalCodigo}
             </NexMorph>
           )}
@@ -2164,8 +2117,9 @@ export default function App() {
                       La empleada escribe cualquiera de los disponibles para abrir la caja fuera de su apertura diaria;
                       cada código sirve una sola vez. Se guardan cifrados: aquí no se pueden volver a ver.
                     </p>
-                    <NexInput
+                    <Campo
                       ref={refCodigoNuevo}
+                      autoFocus
                       label="Agregar un código"
                       description="Al menos 4 caracteres · Intro lo agrega · Escape cierra"
                       type="password"

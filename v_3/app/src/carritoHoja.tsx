@@ -13,12 +13,11 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { NexMenu, type NexMenuItem } from '@nexfluid/react'
 import { selectionAt, selectionRange, useNexSheets, type Selection } from '@nexfluid/react/sheets'
+import { saltarFuera } from './foco.ts'
 
 /** Columnas del carrito: Producto, Precio, C. (cantidad) y Subtotal. */
 const COLUMNAS = 4
 export const COLUMNA_CANTIDAD = 2
-const ENFOCABLES =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex], [contenteditable="true"]'
 
 export interface ControlCarrito {
   /** Elige la cantidad de la fila y empieza a escribirla. */
@@ -209,17 +208,7 @@ export function FilasDelCarrito(props: {
       else if (fila < filas - 1) elegirFila(fila + 1)
       else salir(false)
     }
-    // El foco pasa al primer elemento enfocable con Tab antes o después de la hoja, en el orden de la
-    // página (lo que haría el navegador si la hoja no usara Tab).
-    const salir = (atras: boolean) => {
-      const candidatos = Array.from(document.querySelectorAll<HTMLElement>(ENFOCABLES)).filter(
-        (el) => el.tabIndex >= 0 && !raiz.contains(el) && !el.closest('[inert], [aria-hidden="true"]') && el.getClientRects().length > 0,
-      )
-      const despues = (el: HTMLElement) => Boolean(raiz.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
-      const antes = candidatos.filter((el) => !despues(el))
-      const destino = atras ? antes[antes.length - 1] : candidatos.find(despues)
-      destino?.focus()
-    }
+    const salir = (atras: boolean) => saltarFuera(raiz, atras)
     // Tab a la cantidad: la elige sin abrir el editor (escribir o Intro la edita).
     const editarCantidadSinEscribir = (fila: number) => {
       ref.current.sheets.select(selectionAt(fila, COLUMNA_CANTIDAD))
