@@ -11,13 +11,14 @@ import { EditarCodigo, PanelCodigos, PanelRegistro, type CodigoBarras } from './
 import { COLUMNA_CANTIDAD, FilasDelCarrito, MenuCarrito, type ControlCarrito } from './carritoHoja.tsx'
 import { CurvaHoja } from './curvaHoja.tsx'
 import { PanelCatalogo } from './catalogo.tsx'
+import { PanelCambio, esCodigoDeTicket, type TicketVenta } from './cambioPrenda.tsx'
 import { PanelBotones } from './adminBotones.tsx'
 import { PanelPermisos } from './adminPermisos.tsx'
 import { PanelCamaras } from './camaras.tsx'
 import { ANTES_DE_LA_APERTURA_MS, TablaAperturas, momentoDe, type Apertura } from './aperturas.tsx'
 import { PanelImprimirCodigos, destinoEscaneo } from './imprimirCodigos.tsx'
 import type { NexCorner, NexMotion, NexRadius } from '@nexfluid/react'
-import { agregarAlCarrito, cambiarCantidad, cambiarFilas, dinero, leerCantidad, leerNumero, totalDelCarrito, type FilaCarrito } from './carrito.ts'
+import { agregarAlCarrito, cambiarCantidad, cambiarFilas, codigoDelCarrito, dinero, leerCantidad, leerNumero, totalDelCarrito, type FilaCarrito } from './carrito.ts'
 import { Campo, CampoConSugerencias } from './campos.tsx'
 import { soltarTabDeLasHojas } from './foco.ts'
 import { DetectorEscaner, type Escaneo } from './escaner.ts'
@@ -281,6 +282,8 @@ export default function App() {
   const controlCarrito = useRef<ControlCarrito | null>(null)
   const [menuCarrito, setMenuCarrito] = useState<{ fila: number; x: number; y: number } | null>(null)
   const [precioFila, setPrecioFila] = useState<{ fila: number; texto: string; error: string | null } | null>(null)
+  // Un precio negativo de quien no tiene "sin límite": pide un código de caja antes de entrar al carrito.
+  const [negativo, setNegativo] = useState<{ codigo: string; error: string | null; aplicar: (codigo: string) => void } | null>(null)
   const [editandoCodigo, setEditandoCodigo] = useState<CodigoBarras | null>(null)
   // Botones configurables de la columna derecha (P1) y el panel de desarrollador.
   const [botones, setBotones] = useState<Boton[]>([])
@@ -289,6 +292,8 @@ export default function App() {
   const [registroCodigo, setRegistroCodigo] = useState<string | null>(null)
   const [verCodigosBarras, setVerCodigosBarras] = useState(false)
   const [verCatalogo, setVerCatalogo] = useState(false)
+  // Cambio de prenda: los tickets encontrados (se escaneó su código), o 'buscar' para encontrarlo a mano.
+  const [cambioPrenda, setCambioPrenda] = useState<TicketVenta[] | 'buscar' | null>(null)
   const [verImprimir, setVerImprimir] = useState(false)
   // Pago exacto: se pide una segunda confirmación (Intro otra vez).
   const [confirmarExacto, setConfirmarExacto] = useState<null | ModoCobro>(null)
@@ -576,11 +581,24 @@ export default function App() {
     setErrorCaptura(null)
   }
 
-  const agregar = (nombre: string, valorPrecio: number, valorCantidad: number) => {
-    const siguiente = agregarAlCarrito(carrito, nombre, valorPrecio, valorCantidad)
-    if (!siguiente) return false
-    setCarrito(siguiente)
-    return true
+  /** Aplica un precio; si es negativo y hace falta, pide antes el código de caja (uno por venta). */
+  const conPrecio = (valor: number, aplicar: (codigo?: string) => void) => {
+    if (valor > 0 || estadoCaja?.administra_codigos) return aplicar()
+    const previo = codigoDelCarrito(carrito)
+    if (previo) return aplicar(previo)
+    setNegativo({ codigo: '', error: null, aplicar })
+  }
+  const aceptarNegativo = async () => {
+    if (!negativo) return
+    const codigo = negativo.codigo.trim()
+    if (!codigo) return setNegativo({ ...negativo, error: 'Falta el código de caja.' })
+    try {
+      await invoke('comprobar_codigo_caja', { codigo })
+    } catch (e) {
+      return setNegativo({ ...negativo, error: String(e) })
+    }
+    setNegativo(null)
+    negativo.aplicar(codigo)
   }
 
   // ---- Carrito: cantidad, menú del producto ----------------------------------------------------
@@ -594,6 +612,11 @@ export default function App() {
     else requestAnimationFrame(() => controlCarrito.current?.seleccionarFila(Math.min(filas[0] ?? 0, siguiente.length - 1)))
   }
   const fijarCantidad = (fila: number, cantidad: number) => {
+    if (carrito[fila]?.regresa) {
+      if (cantidad !== 0) setAviso({ tono: 'neutral', texto: 'Lo que regresa no se edita aquí: quítalo (Supr) y vuelve a escanear el ticket.' })
+      else quitarFilas([fila])
+      return
+    }
     if (cantidad <= 0) return quitarFilas([fila])
     setCarrito((c) => cambiarCantidad(c, fila, cantidad))
   }
@@ -633,13 +656,17 @@ export default function App() {
       return
     }
     const fila = precioFila.fila
-    setCarrito((c) => cambiarFilas(c, (f, i) => (i === fila ? { producto: f.producto, precio: valor } : null)))
     setPrecioFila(null)
-    requestAnimationFrame(() => controlCarrito.current?.seleccionarFila(Math.min(fila, carrito.length - 1)))
+    conPrecio(valor, (codigoCaja) => {
+      setCarrito((c) => cambiarFilas(c, (f, i) => (i === fila ? { producto: f.producto, precio: valor, codigoCaja } : null)))
+      requestAnimationFrame(() => controlCarrito.current?.seleccionarFila(Math.min(fila, carrito.length - 1)))
+    })
   }
   const filaMenu = menuCarrito ? carrito[menuCarrito.fila] : undefined
   const itemsMenuCarrito: NexMenuItem[] =
-    menuCarrito && filaMenu
+    menuCarrito && filaMenu?.regresa
+      ? [{ id: 'quitar', label: 'Quitar del carrito', hint: 'Supr', tone: 'danger' as const, onSelect: () => quitarFilas([menuCarrito.fila]) }]
+      : menuCarrito && filaMenu
       ? [
           { id: 'cantidad', label: 'Cambiar cantidad', hint: 'Tab', description: '0 lo quita del carrito.', onSelect: () => controlCarrito.current?.editarCantidad(menuCarrito.fila) },
           { id: 'sumar', label: 'Sumar uno', hint: '+', onSelect: () => fijarCantidad(menuCarrito.fila, filaMenu.cantidad + 1) },
@@ -698,12 +725,23 @@ export default function App() {
       setErrorCaptura({ campo: 'cantidad', texto: 'Escribe un número entero, de 1 en adelante.' })
       return
     }
-    agregar(nombre, valorPrecio, valorCantidad)
-    limpiarEntrada()
-    enfocarProducto()
+    conPrecio(valorPrecio, (codigoCaja) => {
+      const siguiente = agregarAlCarrito(carrito, nombre, valorPrecio, valorCantidad)
+      if (siguiente) setCarrito(codigoCaja ? siguiente.map((f) => (f.producto === nombre && f.precio === valorPrecio && !f.regresa ? { ...f, codigoCaja } : f)) : siguiente)
+      limpiarEntrada()
+      enfocarProducto()
+    })
   }
 
+  const hayCambio = carrito.some((f) => f.regresa)
+  /** Cambio parejo: no hay nada que cobrar (ni se abre el cajón). */
+  const cambioParejo = hayCambio && total === 0
   const abrirCobro = () => {
+    if (hayCambio && total < 0) {
+      setAviso({ tono: 'warning', texto: `No se regresa dinero: faltan ${dinero(-total)} para igualar lo que regresa. Agrega otra prenda.` })
+      enfocarProducto()
+      return
+    }
     setConfirmarExacto(null)
     setErrorCobro(null)
     setCobro('')
@@ -717,15 +755,19 @@ export default function App() {
     setCobrando(true)
     try {
       const venta = await invoke<VentaRegistrada>('cobrar', {
-        items: carrito.map(({ producto, precio, cantidad }) => ({ producto, precio, cantidad })),
+        items: carrito.filter((f) => !f.regresa).map(({ producto, precio, cantidad }) => ({ producto, precio, cantidad })),
         recibido: cobro ?? '',
         sinTicket: modo === 'sinTicket',
         tarjeta: modo === 'tarjeta',
+        regresan: carrito.flatMap((f) => (f.regresa ? [{ item_id: f.regresa.itemId, cantidad: -f.cantidad }] : [])),
+        codigoCaja: codigoDelCarrito(carrito),
       })
       setAviso({
         tono: 'success',
         texto:
-          modo === 'tarjeta'
+          cambioParejo
+            ? `Cambio #${venta.venta_id} registrado: parejo, sin nada que cobrar.`
+            : modo === 'tarjeta'
             ? `Venta #${venta.venta_id} pagada con tarjeta: ${dinero(venta.total)} (a Mercado Pago; no se abrió el cajón).`
             : modo === 'sinTicket'
               ? `Venta #${venta.venta_id} registrada sin ticket: ${dinero(venta.total)}.`
@@ -762,6 +804,17 @@ export default function App() {
     setPrecio(quitar)
     setCantidad((v) => quitar(v) || '1')
     try {
+      // El código de un ticket: cambio de prenda.
+      if (esCodigoDeTicket(escaneo.codigo)) {
+        const tickets = await invoke<TicketVenta[]>('buscar_ticket', { codigo: escaneo.codigo })
+        setEscaneos((lista) => [{ ...escaneo, encontrado: tickets.length > 0 }, ...lista].slice(0, 6))
+        if (tickets.length) {
+          setCobro(null)
+          setVista('carrito')
+          setCambioPrenda(tickets)
+        } else setAviso({ tono: 'warning', texto: `No hay ninguna venta con el ticket ${escaneo.codigo}.` })
+        return
+      }
       const registro = await medirConsulta(serieConsultas, () =>
         invoke<ProductoConPrecio | null>('buscar_codigo', { codigo: escaneo.codigo }),
       )
@@ -938,6 +991,7 @@ export default function App() {
   // Sin escribir lo recibido (pago exacto), se pide confirmarlo: la misma tecla otra vez (Intro, o
   // F4 sin ticket). Con una cantidad escrita, cobra directo.
   const cobrarCon = (modo: ModoCobro) => {
+    if (cambioParejo) return void confirmarCobro('normal')
     const sinCantidad = cobro === null || cobro.trim() === ''
     if (sinCantidad && confirmarExacto !== modo) {
       setConfirmarExacto(modo)
@@ -1230,7 +1284,20 @@ export default function App() {
                   {/* Intro, F4 y Escape en TODO el modal (no solo en el campo): si el foco quedó en el
                       panel o en un botón, Intro también cobra. */}
                   <div className="caja__cobro" onKeyDown={teclaCobro}>
-                    <p className="caja__cobro-total">Cobrar {dinero(total)}</p>
+                    {cambioParejo ? (
+                      <>
+                        <p className="caja__cobro-total">Cambio parejo</p>
+                        <p className="caja__nota">Cuesta lo mismo: no hay nada que cobrar y no se abre el cajón. Sale el ticket del cambio.</p>
+                        <div className="caja__cobro-acciones">
+                          <NexButton appearance="filled" autoFocus data-nx-autofocus="" onClick={() => cobrarCon('normal')} disabled={cobrando}>
+                            Registrar el cambio (Intro)
+                          </NexButton>
+                          <NexButton appearance="ghost" onClick={cerrarCobro}>Cancelar</NexButton>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                    <p className="caja__cobro-total">{hayCambio ? 'Cobrar la diferencia:' : 'Cobrar'} {dinero(total)}</p>
                     <Campo
                       ref={refRecibido}
                       label="Recibido"
@@ -1271,6 +1338,8 @@ export default function App() {
                       </NexButton>
                       <NexButton appearance="ghost" onClick={cerrarCobro}>Cancelar</NexButton>
                     </div>
+                      </>
+                    )}
                   </div>
                 </NexProvider>
               </NexMorph.Target>
@@ -1642,7 +1711,7 @@ export default function App() {
                   headerCursors={NEX_CURSORS.adwaita}
                   workbook={libroCarrito}
                   onChange={alCambiarHojaCarrito}
-                  canEdit={(a) => a.column === COLUMNA_CANTIDAD && a.row < carrito.length}
+                  canEdit={(a) => a.column === COLUMNA_CANTIDAD && a.row < carrito.length && !carrito[a.row]?.regresa}
                   extent={false}
                   height={altoHojaCarrito(carrito, marcoHoja.extraAlto)}
                   label="Carrito"
@@ -1695,6 +1764,12 @@ export default function App() {
                   <strong>{dinero(total)}</strong>
                 </div>
               </div>
+              {estadoCaja?.administra_codigos && (
+                <p className="caja__nota">
+                  Recuerda a la empleada: al vender un pantalón de mezclilla debe escribir el nombre completo, «pantalón de mezclilla», o
+                  escanear su etiqueta. Solo así puede aceptar el cambio sin pedirles un código de caja.
+                </p>
+              )}
             </>
           )}
 
@@ -1723,6 +1798,9 @@ export default function App() {
                     format={{ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }}
                   />
                 )}
+                <NexButton appearance="outlined" density="compact" onClick={() => setCambioPrenda('buscar')}>
+                  Cambio de prenda
+                </NexButton>
               </div>
               {veAperturas && tablaVentas === 'aperturas' && (
                 <TablaAperturas
@@ -2008,6 +2086,65 @@ export default function App() {
                       setRegistroCodigo(null)
                       setCarrito((actual) => agregarAlCarrito(actual, c.producto, c.precio, 1, c.codigo) ?? actual)
                       setAviso({ tono: 'success', texto: `Código ${c.codigo} registrado: ${c.producto} (${dinero(c.precio)}). Se agregó al carrito.` })
+                      enfocarProducto()
+                    }}
+                  />
+                </NexProvider>
+              </NexMorph.Target>
+            )}
+          </NexMorph>
+          {/* Precio negativo de la empleada: código de caja. */}
+          <NexMorph open={negativo !== null} onOpenChange={(abierto) => !abierto && (setNegativo(null), regresarFoco())}>
+            {negativo !== null && (
+              <NexMorph.Target label="Precio negativo" className="caja__modal" size="content" panelStyle={ESTILO_MODAL}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
+                  <div className="caja__cobro">
+                    <p className="caja__cobro-total">Precio negativo</p>
+                    <p className="caja__nota">Un precio que resta (un descuento, dinero que sale) necesita un código de caja: pídelo a quien puede abrir la caja sin límite.</p>
+                    <Campo
+                      label="Código de caja"
+                      description="Sirve una sola vez; se gasta al cobrar"
+                      type="password"
+                      autoFocus
+                      value={negativo.codigo}
+                      error={negativo.error ?? undefined}
+                      onChange={(e) => setNegativo({ ...negativo, codigo: e.target.value, error: null })}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter') return
+                        e.preventDefault()
+                        void aceptarNegativo()
+                      }}
+                    />
+                    <div className="caja__cobro-acciones">
+                      <NexButton appearance="filled" onClick={() => void aceptarNegativo()}>
+                        Aceptar (Intro)
+                      </NexButton>
+                      <NexButton appearance="ghost" onClick={() => (setNegativo(null), regresarFoco())}>
+                        Cancelar
+                      </NexButton>
+                    </div>
+                  </div>
+                </NexProvider>
+              </NexMorph.Target>
+            )}
+          </NexMorph>
+          {/* Cambio de prenda: al escanear un ticket, o desde Ver ventas. */}
+          <NexMorph open={cambioPrenda !== null} onOpenChange={(abierto) => !abierto && (setCambioPrenda(null), regresarFoco())}>
+            {cambioPrenda !== null && (
+              <NexMorph.Target label="Cambio de prenda" className="caja__modal" size="content" panelStyle={{ width: 'min(540px, calc(100vw - 32px))' }}>
+                <NexProvider radius={redondez === 'tema' ? undefined : redondez} corner={esquina === 'tema' ? undefined : esquina} membraneShadow={sombraMembranas}>
+                  <PanelCambio
+                    key={cambioPrenda === 'buscar' ? 'buscar' : cambioPrenda.map((t) => t.venta_id).join()}
+                    tickets={cambioPrenda === 'buscar' ? null : cambioPrenda}
+                    carrito={carrito}
+                    sinLimite={estadoCaja?.administra_codigos ?? false}
+                    encontrados={setCambioPrenda}
+                    cancelar={() => (setCambioPrenda(null), regresarFoco())}
+                    agregar={(fila) => {
+                      setCarrito((c) => [...c, fila])
+                      setCambioPrenda(null)
+                      setVista('carrito')
+                      setAviso({ tono: 'success', texto: `${fila.producto}: resta ${dinero(-fila.subtotal)}. Agrega lo que se lleva y cobra la diferencia.` })
                       enfocarProducto()
                     }}
                   />

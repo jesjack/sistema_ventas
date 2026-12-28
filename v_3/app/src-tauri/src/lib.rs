@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use nucleo::cambios::{PagoCambio, PrendaQueRegresa, TicketVenta};
 use nucleo::caja::{Autorizacion, CodigoCaja, EstadoCodigos, POCOS_CODIGOS};
 use nucleo::{Base, Carrito, Cobro, DatosUsuario, FilaVentas, Momento, Producto};
 use tauri::Emitter;
@@ -401,6 +402,8 @@ fn cobrar(
     recibido: String,
     sin_ticket: bool,
     tarjeta: bool,
+    regresan: Vec<PrendaQueRegresa>,
+    codigo_caja: Option<String>,
 ) -> Result<VentaRegistrada, String> {
     let mut carrito = Carrito::nuevo();
     for i in &items {
@@ -408,15 +411,27 @@ fn cobrar(
             return Err(format!("Un producto del carrito está incompleto: {:?}.", i.producto));
         }
     }
-    if carrito.esta_vacio() {
+    if carrito.esta_vacio() && regresan.is_empty() {
         return Err("El carrito está vacío.".into());
     }
-    let cobro = if sin_ticket || tarjeta { Cobro::exacto(carrito.total()) } else { Cobro::con_texto(carrito.total(), &recibido).map_err(|e| e.to_string())? };
+    // Cambio de prenda (`nucleo::cambios`): lo que regresa resta, con el precio de su venta original.
+    let filas_regresan = con_base(&estado, |b| b.filas_que_regresan(&regresan).map_err(|e| e.to_string()))?;
+    let total = if regresan.is_empty() { carrito.total() } else { nucleo::cambios::total_con_cambios(&filas_regresan, &carrito.filas).map_err(|e| e.to_string())? };
+    // Un cambio parejo no mueve dinero: no se cobra nada ni se abre el cajón.
+    let parejo = !regresan.is_empty() && total == 0.0;
+    let cobro = if sin_ticket || tarjeta || parejo { Cobro::exacto(total) } else { Cobro::con_texto(total, &recibido).map_err(|e| e.to_string())? };
     let sesion = sesion_con_turno(&estado)?;
     let momento = Momento::ahora();
     let cuando = chrono::Local::now().naive_local();
     // 1. Se registra la venta.
     let venta_id = con_base(&estado, |b| {
+        if !regresan.is_empty() {
+            let pago = PagoCambio { recibido: cobro.recibido, cambio: cobro.cambio, sin_ticket, tarjeta: tarjeta && !parejo };
+            return b
+                .registrar_cambio(sesion.usuario_id, &regresan, &carrito.filas, codigo_caja.as_deref(), pago, &momento, Some(sesion.id))
+                .map_err(|e| e.to_string());
+        }
+        b.autorizar_negativos(sesion.usuario_id, &carrito.filas, codigo_caja.as_deref(), &momento, Some(sesion.id)).map_err(|e| e.to_string())?;
         let registrada = if tarjeta {
             // Tarjeta (F6): va a Mercado Pago, no a la caja.
             b.registrar_venta_tarjeta(&carrito.filas, &momento, Some(sesion.id))
@@ -430,26 +445,59 @@ fn cobrar(
     // 2. El ticket y el cajón (fuera del candado de la base). Como la v2: el ticket de venta abre el
     // cajón; sin ticket (F4) solo se abre el cajón; con tarjeta, ticket sin abrir el cajón.
     let (tienda, falta_tienda) = tienda_o_aviso(&carpeta_datos(&estado)?);
+    let abre_cajon = !tarjeta && !parejo;
+    let mut aviso = falta_tienda.filter(|_| !sin_ticket);
     let bytes = if sin_ticket {
         nucleo::ticket::abrir_cajon()
     } else {
-        nucleo::ticket::ticket_venta(&tienda, &carrito.filas, cobro.total, cobro.recibido, cobro.cambio, cuando, Some(&nucleo::sesiones::nombre_completo(&sesion.usuario)), !tarjeta)
+        // El código de barras del ticket (para los cambios). Si no se pudo, el ticket sale sin él.
+        let codigo = match con_base(&estado, |b| b.asignar_codigo_ticket(venta_id).map_err(|e| e.to_string())) {
+            Ok(c) => Some(c),
+            Err(e) => {
+                aviso = Some(format!("El ticket salió sin su código de barras: {e}"));
+                None
+            }
+        };
+        let filas: Vec<_> = filas_regresan.iter().chain(&carrito.filas).cloned().collect();
+        nucleo::ticket::ticket_venta(&tienda, &filas, cobro.total, cobro.recibido, cobro.cambio, cuando, Some(&nucleo::sesiones::nombre_completo(&sesion.usuario)), abre_cajon, codigo.as_deref())
     };
-    let mut aviso = falta_tienda.filter(|_| !sin_ticket);
+    if sin_ticket && !abre_cajon {
+        // Nada que imprimir ni cajón que abrir.
+        return Ok(VentaRegistrada { venta_id, total: cobro.total, recibido: cobro.recibido, cambio: cobro.cambio, aviso });
+    }
     match enviar(&impresora, &estado, &bytes) {
         // 3. D23: la apertura entra al registro, solo si de verdad se mandó (con tarjeta no se abre).
-        Ok(_) if !tarjeta => {
+        Ok(_) if abre_cajon => {
             con_base(&estado, |b| b.registrar_apertura(Autorizacion::Venta, Some(venta_id), &momento, Some(sesion.id)).map(|_| ()).map_err(|e| e.to_string()))?;
         }
         Ok(_) => {}
         Err(e) => {
-            if !tarjeta {
+            if abre_cajon {
                 registrar_fallo(&estado, sesion.id, &format!("Venta #{venta_id}: {e}"));
             }
             aviso = Some(format!("La venta quedó registrada, pero {}: {e}", if sin_ticket { "no se abrió el cajón" } else { "no se imprimió el ticket" }));
         }
     }
     Ok(VentaRegistrada { venta_id, total: cobro.total, recibido: cobro.recibido, cambio: cobro.cambio, aviso })
+}
+
+/// Los tickets que se pueden cambiar: por su código de barras o, en los anteriores al código, por la
+/// fecha y la hora impresas.
+#[tauri::command]
+fn buscar_ticket(estado: tauri::State<'_, Compartido>, codigo: Option<String>, fecha: Option<String>, hora: Option<String>) -> Result<Vec<TicketVenta>, String> {
+    let sesion = sesion_con_turno(&estado)?;
+    con_base(&estado, |b| match (codigo, fecha, hora) {
+        (Some(c), _, _) => b.ticket_por_codigo(&c).map(|t| t.into_iter().collect()).map_err(|e| e.to_string()),
+        (None, Some(f), Some(h)) => b.tickets_por_hora(sesion.usuario_id, &f, &h).map_err(|e| e.to_string()),
+        _ => Err("Falta el código o la fecha y la hora del ticket.".into()),
+    })
+}
+
+/// ¿Sirve este código de caja? No lo gasta: se gasta al cobrar (un cambio o un precio negativo).
+#[tauri::command]
+fn comprobar_codigo_caja(estado: tauri::State<'_, Compartido>, codigo: String) -> Result<(), String> {
+    sesion_con_turno(&estado)?;
+    con_base(&estado, |b| b.codigo_disponible(&codigo).map(|_| ()).map_err(|e| e.to_string()))
 }
 
 #[derive(Serialize)]
@@ -1624,7 +1672,7 @@ pub fn run() {
       }
       Ok(())
     })
-    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, aperturas_del_dia, cobrar, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, cambiar_usuario_sistema, arranque, guardar_arranque, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real, margenes_etiqueta, guardar_margenes_etiqueta, muestra_etiqueta, imprimir_muestra_etiqueta])
+    .invoke_handler(tauri::generate_handler![sugerir_codigo, dispositivos, historial_impresiones, leer_configuracion, guardar_configuracion, buscar_productos, buscar_codigo, info_base, fechas_con_ventas, ventas_del_dia, aperturas_del_dia, cobrar, buscar_ticket, comprobar_codigo_caja, estado_caja, abrir_caja, codigos_caja, agregar_codigo, retirar_codigo, botones, estado_escaner, escaner_directo, denominaciones, abrir_caja_para_corte, hacer_corte, verificar_corte, codigos_barras, registrar_codigo, actualizar_codigo, catalogo, sugerir_nombre, agregar_producto, renombrar_producto, unir_productos, eliminar_producto, revisar_catalogo, correcciones, olvidar_correccion, botones_admin, poner_visible, poner_activo, ordenar_botones, editar_boton, crear_boton, permisos_admin, poner_permiso, probar_al_frente, ver_camaras, info_dvr, cancelar_info_dvr, camaras_dias, camaras_dia, camaras_bloque, camaras_cancelar, camaras_soltar, exportar_previa, exportar_clip, exportar_estado, exportar_cancelar, abrir_carpeta, vivo_abrir, vivo_cerrar, buscar_actualizacion, instalar_actualizacion, reiniciar_caja, cambiar_usuario_sistema, arranque, guardar_arranque, estado_impresora, impresora_real, imprimir_codigos, estado_etiquetadora, etiquetadora_real, margenes_etiqueta, guardar_margenes_etiqueta, muestra_etiqueta, imprimir_muestra_etiqueta])
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
   app.run(|app, evento| {

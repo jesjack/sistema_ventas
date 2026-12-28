@@ -8,7 +8,14 @@ export interface FilaCarrito {
   subtotal: number
   /** El código de barras con el que entró (escaneado), si entró así: permite editarlo desde el menú. */
   codigo?: string
+  /** Una prenda que regresa en un cambio (cantidad y subtotal negativos): no se edita, solo se quita. */
+  regresa?: { itemId: number }
+  /** El código de caja que autorizó esta fila (otra prenda, o un precio negativo); se gasta al cobrar. */
+  codigoCaja?: string
 }
+
+/** Un solo código de caja vale para toda la venta. */
+export const codigoDelCarrito = (carrito: readonly FilaCarrito[]) => carrito.find((f) => f.codigoCaja)?.codigoCaja ?? null
 
 export function agregarAlCarrito(
   carrito: readonly FilaCarrito[],
@@ -18,7 +25,7 @@ export function agregarAlCarrito(
   codigo?: string,
 ): FilaCarrito[] | null {
   if (!producto || !precio || !cantidad) return null
-  const indice = carrito.findIndex((f) => f.producto === producto && f.precio === precio)
+  const indice = carrito.findIndex((f) => !f.regresa && f.producto === producto && f.precio === precio)
   if (indice === -1) {
     return [...carrito, { producto, precio, cantidad, subtotal: precio * cantidad, ...(codigo ? { codigo } : {}) }]
   }
@@ -41,13 +48,13 @@ export function cambiarCantidad(carrito: readonly FilaCarrito[], indice: number,
  */
 export function cambiarFilas(
   carrito: readonly FilaCarrito[],
-  cambiar: (fila: FilaCarrito, indice: number) => Pick<FilaCarrito, 'producto' | 'precio'> & { codigo?: string } | null,
+  cambiar: (fila: FilaCarrito, indice: number) => Pick<FilaCarrito, 'producto' | 'precio'> & { codigo?: string; codigoCaja?: string } | null,
 ): FilaCarrito[] {
   const resultado: FilaCarrito[] = []
   carrito.forEach((f, i) => {
     const cambio = cambiar(f, i)
     const fila = cambio ? { ...f, ...cambio, subtotal: cambio.precio * f.cantidad } : f
-    const igual = resultado.findIndex((r) => r.producto === fila.producto && r.precio === fila.precio)
+    const igual = fila.regresa ? -1 : resultado.findIndex((r) => !r.regresa && r.producto === fila.producto && r.precio === fila.precio)
     if (igual === -1) {
       resultado.push(fila)
       return
@@ -67,7 +74,8 @@ export function leerCantidad(texto: string): number {
 }
 
 export function totalDelCarrito(carrito: readonly FilaCarrito[]): number {
-  return carrito.reduce((suma, f) => suma + f.subtotal, 0)
+  // En centavos: al restar un cambio no debe quedar -0.0000001.
+  return Math.round(carrito.reduce((suma, f) => suma + f.subtotal, 0) * 100) / 100 || 0
 }
 
 const formato = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' })

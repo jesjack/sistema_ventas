@@ -11,6 +11,7 @@
 pub mod base;
 pub mod botones;
 pub mod caja;
+pub mod cambios;
 pub mod carrito;
 pub mod catalogo;
 pub mod cobro;

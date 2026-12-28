@@ -229,6 +229,9 @@ pub fn tarjeta_qr(qr: &Imagen, renglones: &[(&str, bool, u32)], modulo: usize) -
     Ok(a_imagen(&mapa))
 }
 
+/// Alto del código de barras del ticket con su texto debajo, en puntos (~11 mm).
+const ALTO_CODIGO: usize = 88;
+
 /// Ancho del ticket en letras (58 mm, letra A de 12 puntos).
 const ANCHO: usize = 32;
 
@@ -329,7 +332,9 @@ fn importe(v: f64, ancho: usize) -> Vec<u8> {
 
 /// El ticket de una venta. `abrir_cajon`: la v2 siempre lo abre al imprimir; con tarjeta, no.
 /// `atendio`: quién estaba en la caja (el nombre de su cuenta), bajo la fecha.
-pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido: f64, cambio: f64, cuando: NaiveDateTime, atendio: Option<&str>, abrir_cajon: bool) -> Vec<u8> {
+/// `codigo`: el del ticket (`cambios.rs`), como código de barras bajo los totales, para los cambios.
+#[allow(clippy::too_many_arguments)]
+pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido: f64, cambio: f64, cuando: NaiveDateTime, atendio: Option<&str>, abrir_cajon: bool, codigo: Option<&str>) -> Vec<u8> {
     let mut b = Buffer::nuevo();
     if abrir_cajon {
         b.cajon();
@@ -382,6 +387,11 @@ pub fn ticket_venta(tienda: &Tienda, items: &[FilaCarrito], total: f64, recibido
         b.0.push(b'\n');
     }
     b.0.push(10);
+    if let Some(m) = codigo.and_then(|c| crate::etiqueta::dibujar_codigo(c, ANCHO_LOGO * 8, ALTO_CODIGO, None).ok()) {
+        let img = a_imagen(&m);
+        b.imagen(img.ancho_bytes as usize, img.alto as usize, &img.datos);
+        b.0.push(10);
+    }
     if let Some(qr) = &tienda.qr {
         // La tarjeta (QR chico + texto); si el QR guardado no se pudo leer, el QR tal cual.
         match tarjeta_qr(qr, TEXTO_TARJETA, MODULO_TARJETA) {
@@ -473,7 +483,7 @@ mod pruebas {
     fn con_tarjeta_el_ticket_no_abre_el_cajon_y_sin_logo_ni_qr_tambien_sale() {
         let cuando = NaiveDate::from_ymd_opt(2026, 11, 26).unwrap().and_hms_opt(9, 0, 0).unwrap();
         let item = [FilaCarrito { producto: "faja".into(), precio: 200.0, cantidad: 1, subtotal: 200.0 }];
-        let t = ticket_venta(&Tienda::default(), &item, 200.0, 200.0, 0.0, cuando, None, false);
+        let t = ticket_venta(&Tienda::default(), &item, 200.0, 200.0, 0.0, cuando, None, false, None);
         assert!(!t.windows(2).any(|w| w == [ESC, 112]), "sin ESC p");
         assert!(t.windows(4).any(|w| w == b"FAJA"));
         assert_eq!(cp850("ñ€"), [0xA4, b'?']);
@@ -486,7 +496,7 @@ mod pruebas {
         let cuando = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(9, 0, 0).unwrap();
         let fila = |p: &str, precio: f64, cantidad: i64| FilaCarrito { producto: p.into(), precio, cantidad, subtotal: precio * cantidad as f64 };
         let items = [fila("faja", 350.5, 1), fila("calcetas", 35.0, 12)];
-        let t = ticket_venta(&Tienda::default(), &items, 770.5, 1000.0, 229.5, cuando, Some("María López Pérez"), false);
+        let t = ticket_venta(&Tienda::default(), &items, 770.5, 1000.0, 229.5, cuando, Some("María López Pérez"), false, None);
         assert!(t.windows(11).any(|w| w == cp850("Le atendió:").as_slice()));
         // Se cambia cada imagen dentro del renglón (ESC * 33 nL nH + 3 bytes por columna) por un
         // "#" cada 12 columnas (una letra) y se miden los renglones.
@@ -511,5 +521,19 @@ mod pruebas {
         assert!(renglones[0].starts_with(&[b' ', b' ', b'1', b' ', 0x9E, b' ', b' ', b'$', b' ', b'3', b'5', b'0', b'#', b'#']));
         assert!(renglones[1].starts_with(b" 12 \x9e  $  35##"));
         assert!(renglones[2].ends_with(b"TOTAL: $  770##") && renglones[2].starts_with(b"#############    "), "{:?}", String::from_utf8_lossy(renglones[2]));
+    }
+
+    /// El código sale como imagen de 384 puntos, y la prenda que regresa resta en el ticket.
+    #[test]
+    fn el_ticket_lleva_su_codigo_de_barras() {
+        let cuando = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap().and_hms_opt(9, 0, 0).unwrap();
+        let regresa = [FilaCarrito { producto: "Regresa: blusa".into(), precio: 150.0, cantidad: -1, subtotal: -150.0 }];
+        let ticket = |c| ticket_venta(&Tienda::default(), &regresa, 0.0, 0.0, 0.0, cuando, None, false, c);
+        let imagen = [GS, 118, 48, 0, 48, 0, ALTO_CODIGO as u8, 0];
+        assert!(ticket(Some("TK12345678")).windows(8).any(|w| w == imagen));
+        assert!(!ticket(None).windows(8).any(|w| w == imagen));
+        assert!(ticket(None).windows(5).any(|w| w == [b' ', b'-', b'1', b' ', 0x9E]));
+        // Barras de 3 puntos: las más gruesas que caben en el papel.
+        assert_eq!(ANCHO_LOGO * 8 / crate::etiqueta::code128("TK12345678").unwrap().len(), 3);
     }
 }

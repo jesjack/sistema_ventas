@@ -1,7 +1,7 @@
 # Contexto para continuar la V3 (Rust + Tauri + NexFluid)
 
 Documento de traspaso entre sesiones de trabajo (con o sin Claude). **Léelo antes de seguir.**
-Última actualización: 2026-12-23 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
+Última actualización: 2026-12-28 (fase 1 completa; **fase 2 casi completa**: falta la prueba en paralelo; ver §9).
 
 ## 1. La decisión de fondo
 
@@ -720,3 +720,19 @@ empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja
   (`carrito.ts`) y `leer_monto` (núcleo): cambiar los dos a la vez. Difiere de la v2, que lee 1.5.
   **Cantidades:** solo enteros (`2.5` o `2x` avisan). Probado en WebKitGTK sin ventana con el backend
   simulado y teclas reales (xdotool); falta la app real, y Exportar clip no se probó.
+- **Cambio de prenda (2026-12-28, sin probar aún en la app real).** Reglas en
+  `nucleo/src/cambios.rs`, pantalla en `src/cambioPrenda.tsx`, esquema **v10** (`ventas.codigo_ticket`,
+  `cambios_prenda`). Cada ticket lleva un código de barras (`TK` + 8 dígitos al azar, Code 128 de 3 puntos).
+  Al escanearlo se elige la prenda que regresa y entra al carrito restando ("Regresa: …", NO "Cambio:": la
+  vista suma las filas "CAMBIO:" del corte); se agrega lo nuevo y se cobra la diferencia. La venta original
+  no se toca; cada pieza se cambia una vez. **Decidido por el usuario:** nunca se regresa dinero; no hay
+  fecha límite; la prenda trae ticket y etiquetas y está en perfectas condiciones (casilla). La empleada
+  cambia sin código solo lo que diga "pantalón de mezclilla" (con o sin acento; no "pantalon" ni
+  "pantalon mezclilla" ni shorts); lo demás gasta un código de caja, al cobrar. "Sin límite" cambia todo, también
+  ventas sin ticket (F4). Tickets sin código: Ver ventas → Cambio de prenda, por fecha y hora con segundos.
+  Parejo ($0): sin cobro ni cajón, con ticket. Queda el evento "CAMBIO DE PRENDA por … (…)". Bajo el
+  carrito de "sin límite", un recordatorio de instruir a la empleada sobre el nombre completo.
+  Probado: núcleo, flujo en WebKitGTK con backend simulado, migración sobre una copia de la base real y
+  el código leído con `zbar` desde los bytes del ticket. El escáner de la tienda leyó bien uno impreso (2026-12-28).
+  **Precios negativos a mano** (descuentos, dinero que sale): "sin límite", libres; a los demás les piden un
+  código de caja al agregarlos, que se gasta al cobrar (`autorizar_negativos`; uno vale para toda la venta).

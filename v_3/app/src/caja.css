@@ -1135,3 +1135,25 @@ body,
   letter-spacing: -0.02em;
   opacity: 0.55;
 }
+
+/* Cambio de prenda: las prendas del ticket, para elegir la que regresa. */
+.caja__cambio-ticket {
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--nx-border);
+  border-radius: var(--nx-control-radius);
+  max-height: min(40vh, 320px);
+  overflow: auto;
+}
+.caja__cambio-prenda {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.caja__cambio-prenda[data-agotada] {
+  opacity: 0.55;
+  cursor: default;
+}

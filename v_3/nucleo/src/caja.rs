@@ -551,15 +551,21 @@ impl Base {
         Ok(encontrado)
     }
 
-    /// Comprueba el código y, si es uno disponible, lo gasta. Uno incorrecto no gasta nada.
-    /// Después, el cajón se abre y se llama a `registrar_apertura(Autorizacion::Codigo, …)`.
-    pub fn usar_codigo(&mut self, codigo: &str, momento: &Momento, sesion_id: Option<i64>) -> Result<(), ErrorCaja> {
+    /// El id de un código de caja disponible, sin gastarlo; si no sirve, por qué.
+    pub fn codigo_disponible(&self, codigo: &str) -> Result<i64, ErrorCaja> {
         if self.estado_codigos()?.disponibles == 0 {
             return Err(ErrorCaja::SinCodigo);
         }
-        let Some(id) = self.buscar_codigo_caja(codigo.trim(), true)? else {
-            return Err(if self.buscar_codigo_caja(codigo.trim(), false)?.is_some() { ErrorCaja::CodigoUsado } else { ErrorCaja::CodigoIncorrecto });
-        };
+        match self.buscar_codigo_caja(codigo.trim(), true)? {
+            Some(id) => Ok(id),
+            None => Err(if self.buscar_codigo_caja(codigo.trim(), false)?.is_some() { ErrorCaja::CodigoUsado } else { ErrorCaja::CodigoIncorrecto }),
+        }
+    }
+
+    /// Comprueba el código y, si es uno disponible, lo gasta. Uno incorrecto no gasta nada.
+    /// Después, el cajón se abre y se llama a `registrar_apertura(Autorizacion::Codigo, …)`.
+    pub fn usar_codigo(&mut self, codigo: &str, momento: &Momento, sesion_id: Option<i64>) -> Result<(), ErrorCaja> {
+        let id = self.codigo_disponible(codigo)?;
         // Gastarlo solo si nadie lo gastó (o retiró) entre la lectura y ahora.
         let cambios = self.con.execute(
             "UPDATE codigos_caja SET usado_en = ?1, usado_sesion_id = ?2 WHERE id = ?3 AND usado_en IS NULL AND retirado_en IS NULL",
