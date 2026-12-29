@@ -716,7 +716,11 @@ empaquetar (`empaquetar_nexfluid.sh`); entonces sobra el `height: auto` de `caja
   NexMorph se quedaba el foco: pasaba en Abrir caja con código); al cancelar, el foco vuelve a donde se
   estaba en la venta (`regresarFoco`), y al terminar, a Producto. Un código de caja incorrecto ya no cierra
   su modal. **Hojas:** Tab sale de todas (`soltarTabDeLasHojas`); la del carrito tiene su recorrido
-  (`data-tab-propio`). **Montos:** `1,500` es mil quinientos y se acepta `$`, igual en `leerNumero`
+  (`data-tab-propio`). **Mayús+Tab (2026-12-28, después de la beta.14):** WebKitGTK lo manda con
+  `key: 'Unidentified'` (y `code: 'Tab'`), así que las hojas no lo reconocían y atrapaban el foco hacia
+  atrás; `reconocerMayusTab` (`foco.ts`, llamado en `main.tsx`) corrige la tecla antes que nadie, también
+  para los modales y menús de NexFluid. Probar el teclado con teclas reales (xdotool en Xvfb): un
+  `KeyboardEvent` simulado no muestra este fallo. **Montos:** `1,500` es mil quinientos y se acepta `$`, igual en `leerNumero`
   (`carrito.ts`) y `leer_monto` (núcleo): cambiar los dos a la vez. Difiere de la v2, que lee 1.5.
   **Cantidades:** solo enteros (`2.5` o `2x` avisan). Probado en WebKitGTK sin ventana con el backend
   simulado y teclas reales (xdotool); falta la app real, y Exportar clip no se probó.

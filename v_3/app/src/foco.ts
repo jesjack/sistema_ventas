@@ -30,6 +30,22 @@ export function saltarFuera(raiz: HTMLElement, atras: boolean) {
 }
 
 /**
+ * En WebKitGTK (la caja en Linux), Mayús+Tab llega con `key: 'Unidentified'` (GTK lo manda como
+ * `ISO_Left_Tab`), así que nadie que busque `'Tab'` lo reconoce: ni las hojas, ni los modales, ni los
+ * menús de NexFluid. Aquí se corrige la tecla del evento antes de que la vea nadie más: por eso se
+ * llama en `main.tsx`, antes de dibujar la caja.
+ */
+export function reconocerMayusTab() {
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.code === 'Tab' && e.key === 'Unidentified') Object.defineProperty(e, 'key', { value: 'Tab' })
+    },
+    true,
+  )
+}
+
+/**
  * NexSheets usa Tab para pasar de celda y no lo suelta: en todas las hojas, Tab sale (las flechas
  * recorren las celdas). Al escribir en una celda, Tab sigue guardándola. Una hoja con su propio
  * recorrido (el carrito) lo indica con `data-tab-propio`. Devuelve cómo quitarlo.
